@@ -3,7 +3,7 @@
 ## Shape
 - `backend/`: FastAPI. Owns business rules, validation and (later) AI calls.
 - `frontend/`: Next.js App Router with shadcn/ui components. Calls the API from the server where possible.
-- Supabase (planned): Postgres and auth. Row-level security is the tenant boundary.
+- `supabase/migrations/`: Postgres schema. Row-level security is the tenant boundary.
 
 ## Decisions so far
 - **App factory** (`create_app(settings)`), so tests pass their own settings and need no real keys.
@@ -16,5 +16,29 @@
 - **API docs are off in production** (`LEADFLOW_ENVIRONMENT=production`).
 - The frontend API client has a timeout and turns every failure into a typed `ApiError`.
 
+## Database
+`businesses` 1-n `memberships` (a Supabase user with role `owner` or `member`) and 1-n `leads`.
+
+| Who | businesses | memberships | leads |
+| --- | --- | --- | --- |
+| anonymous | nothing | nothing | nothing |
+| member | read | read, leave | read, add, edit, delete |
+| owner | read, rename | read, change role, remove | read, add, edit, delete |
+
+- **Two layers**: grants limit which operations and columns exist at all; policies limit which rows.
+  Supabase's default grants are revoked, and a lead's `business_id` is not updatable.
+- **Creating a business** only happens through `create_business()`, which makes the caller the owner.
+  Nobody can insert a membership directly; adding people arrives with invites (Day 7).
+- **Policy helpers** are `security definer` functions in the unexposed `private` schema, so
+  membership policies do not recurse.
+- **Last owner**: a trigger refuses to remove or demote it, locking the business row so two
+  concurrent changes cannot both succeed. A side effect: deleting the auth account of a sole owner
+  fails until ownership is handed over or the business is deleted.
+- **service_role bypasses all of this.** Backend code using it must scope every query itself.
+- **Limits are in the database** (lengths, a contact method required), so no code path can skip them.
+  The email check is deliberately loose; the API will validate more strictly.
+- **Tests** run the migrations on plain Postgres with `backend/tests/db/supabase_shim.sql`, which
+  copies Supabase's roles, `auth.uid()` and permissive defaults. It is not a full Supabase.
+
 ## Not decided yet
-Database schema and policies (Day 2), token verification (Day 3).
+Token verification (Day 3).

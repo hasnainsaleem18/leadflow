@@ -2,12 +2,15 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. Only the project skeleton exists; no lead features yet.
+**Status:** early development. The project skeleton and database schema exist; the API and web app
+do not use the database yet, so there are no lead features to use.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
 - Next.js page (shadcn/ui) that shows whether the API is reachable
-- Tests for both; no keys or accounts needed
+- Database schema for businesses, memberships and leads, with row-level security keeping each
+  business's data separate
+- Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Business accounts and a lead capture form and API
@@ -39,11 +42,25 @@ npm run dev
 The defaults work without configuration. To change them, copy `backend/.env.example` to
 `backend/.env` and `frontend/.env.example` to `frontend/.env.local`.
 
+## Database
+The schema is in `supabase/migrations/`. Nothing needs it to run yet. To use it in your own Supabase
+project, run `supabase link` then `supabase db push`, or paste the files into the SQL editor in order.
+It has been tested on plain Postgres 16 with a stand-in for Supabase auth, not on a hosted project.
+
 ## Tests
 ```bash
 cd backend && pytest && ruff check . && mypy app tests
 cd frontend && npm test && npm run typecheck && npm run build
 ```
+
+`pytest` skips the database tests unless a database is configured. To run them too, install the
+Postgres server (not just the client), activate the backend virtualenv and run:
+
+```bash
+scripts/test-db.sh
+```
+
+It starts a temporary Postgres, runs every backend test and removes it. Linux and macOS only.
 
 Design notes are in [docs/design.md](docs/design.md); the day-by-day plan is in [ROADMAP.md](ROADMAP.md).
 
