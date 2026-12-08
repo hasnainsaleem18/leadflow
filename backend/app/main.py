@@ -1,0 +1,44 @@
+"""LeadFlow API application factory."""
+
+from typing import Literal
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from app.config import Settings
+from app.errors import install_error_handling
+
+
+class Health(BaseModel):
+    status: Literal["ok"] = "ok"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or Settings()
+    docs_enabled = settings.environment != "production"
+    app = FastAPI(
+        title="LeadFlow API",
+        version="0.1.0",
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if docs_enabled else None,
+    )
+    install_error_handling(app)
+    # Added last so it is outermost: error responses also carry CORS headers.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["X-Request-ID"],
+    )
+
+    @app.get("/health", tags=["system"])
+    def health() -> Health:
+        return Health()
+
+    return app
+
+
+app = create_app()
