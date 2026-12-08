@@ -2,7 +2,12 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. The features below are planned, not yet built.
+**Status:** early development. Only the project skeleton exists; no lead features yet.
+
+## What works
+- FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
+- Next.js page (shadcn/ui) that shows whether the API is reachable
+- Tests for both; no keys or accounts needed
 
 ## Planned features
 - Business accounts and a lead capture form and API
@@ -10,6 +15,37 @@ Lead capture, scoring and follow-up for small businesses, so enquiries don't go 
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
 - Reminders and analytics
+
+## Setup
+Needs Python 3.11+ and Node 22.12+.
+
+API (http://localhost:8000, interactive docs at `/docs`):
+
+```bash
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e '.[dev]'
+uvicorn app.main:app --reload
+```
+
+Web app (http://localhost:3000), in a second terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+The defaults work without configuration. To change them, copy `backend/.env.example` to
+`backend/.env` and `frontend/.env.example` to `frontend/.env.local`.
+
+## Tests
+```bash
+cd backend && pytest && ruff check . && mypy app tests
+cd frontend && npm test && npm run typecheck && npm run build
+```
+
+Design notes are in [docs/design.md](docs/design.md); the day-by-day plan is in [ROADMAP.md](ROADMAP.md).
 
 ## Stack
 FastAPI, Next.js, shadcn/ui, Supabase, Groq
