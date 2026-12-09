@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app.auth import AuthUser, CurrentUser, build_verifier
 from app.config import Settings
 from app.errors import install_error_handling
 
@@ -24,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url="/openapi.json" if docs_enabled else None,
     )
+    app.state.token_verifier = build_verifier(settings)
     install_error_handling(app)
     # Added last so it is outermost: error responses also carry CORS headers.
     app.add_middleware(
@@ -37,6 +39,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health", tags=["system"])
     def health() -> Health:
         return Health()
+
+    @app.get("/me", tags=["auth"])
+    def me(user: CurrentUser) -> AuthUser:
+        return user
 
     return app
 

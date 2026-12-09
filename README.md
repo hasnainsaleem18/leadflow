@@ -2,11 +2,13 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. The project skeleton and database schema exist; the API and web app
-do not use the database yet, so there are no lead features to use.
+**Status:** early development. The project skeleton, database schema and API sign-in checks exist; the API and
+web app do not use the database yet, so there are no lead features to use.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
+- API verifies Supabase sign-in tokens (`GET /me` returns the signed-in user); expired, forged,
+  unsigned or wrong-audience tokens are rejected with 401
 - Next.js page (shadcn/ui) that shows whether the API is reachable
 - Database schema for businesses, memberships and leads, with row-level security keeping each
   business's data separate
@@ -39,7 +41,9 @@ npm ci
 npm run dev
 ```
 
-The defaults work without configuration. To change them, copy `backend/.env.example` to
+The defaults work without configuration, except sign-in checks: set `LEADFLOW_SUPABASE_JWT_SECRET`
+(or `LEADFLOW_SUPABASE_JWKS_URL`) in `backend/.env` from your own Supabase project, otherwise
+protected routes answer 503. To change settings, copy `backend/.env.example` to
 `backend/.env` and `frontend/.env.example` to `frontend/.env.local`.
 
 ## Database
