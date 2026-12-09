@@ -43,7 +43,13 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
 
 async def handle_http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, HTTPException)
-    code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+    code = {
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        405: "method_not_allowed",
+        503: "service_unavailable",
+    }.get(exc.status_code, "http_error")
     response = error_response(request, exc.status_code, code, str(exc.detail))
     response.headers.update(exc.headers or {})
     return response

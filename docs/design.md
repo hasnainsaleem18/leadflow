@@ -42,3 +42,18 @@
 
 ## Not decided yet
 Token verification (Day 3).
+
+## API authentication (Day 3)
+- The web app signs in with Supabase and sends `Authorization: Bearer <access token>`. The API
+  verifies the token itself (`app/auth.py`); it does not call Supabase per request.
+- Key sources: the shared JWT secret (HS256) or a JWKS URL (ES256/RS256/EdDSA). Allowed algorithms
+  are fixed by the key source, never read from the token header, so `alg: none` and HS/RS
+  confusion fail.
+- Required claims: `exp`, `sub` (must be a UUID), `aud` (default `authenticated`, so the public
+  anon key is refused). `iss` is checked when `LEADFLOW_JWT_ISSUER` is set. Clock leeway is 10 s.
+- Failures: bad or missing token gives 401 with a generic message (no detail about why). Missing
+  configuration or an unreachable JWKS endpoint gives 503, so an outage is not shown to users as
+  "signed out".
+- `CurrentUser` is the dependency later routes use. Business membership and roles are checked
+  per business in Day 4, not here; a valid token alone grants access to no tenant data.
+- Tests use locally generated keys and a fake key resolver; no Supabase account is needed.
