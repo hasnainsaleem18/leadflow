@@ -7,7 +7,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 - [x] Day 1 (08 Dec 2026): Project skeleton: FastAPI app (config, errors, health), Next.js app with shadcn/ui, tests, docs
 - [x] Day 2 (09 Dec 2026): Database schema: businesses, memberships, leads; row-level security policies; isolation tests against local Postgres
 - [x] Day 3 (10 Dec 2026): Backend auth: verify Supabase access tokens; current-user dependency
-- [ ] Day 4 (11 Dec 2026): Business accounts API: create a business, list my businesses, owner/member roles
+- [x] Day 4 (11 Dec 2026): Business accounts API: create a business, list my businesses, owner/member roles
 - [ ] Day 5 (12 Dec 2026): Frontend sign-up, sign-in and sign-out with Supabase auth
 - [ ] Day 6 (13 Dec 2026): Onboarding screen: create your business
 - [ ] Day 7 (14 Dec 2026): Team members: invite records and role checks (no email is sent)
