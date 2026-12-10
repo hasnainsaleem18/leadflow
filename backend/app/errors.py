@@ -48,6 +48,7 @@ async def handle_http_error(request: Request, exc: Exception) -> JSONResponse:
         403: "forbidden",
         404: "not_found",
         405: "method_not_allowed",
+        409: "conflict",
         503: "service_unavailable",
     }.get(exc.status_code, "http_error")
     response = error_response(request, exc.status_code, code, str(exc.detail))

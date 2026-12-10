@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     jwt_audience: str = "authenticated"
     jwt_issuer: str | None = None
 
+    # Postgres connection string for the API's own queries (the Supabase pooler URL works).
+    # Queries run as the signed-in user so row-level security applies. Unset: 503 on data routes.
+    database_url: SecretStr | None = None
+
     @field_validator("cors_origins")
     @classmethod
     def reject_wildcard(cls, origins: list[str]) -> list[str]:

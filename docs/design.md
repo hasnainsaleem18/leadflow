@@ -40,9 +40,6 @@
 - **Tests** run the migrations on plain Postgres with `backend/tests/db/supabase_shim.sql`, which
   copies Supabase's roles, `auth.uid()` and permissive defaults. It is not a full Supabase.
 
-## Not decided yet
-Token verification (Day 3).
-
 ## API authentication (Day 3)
 - The web app signs in with Supabase and sends `Authorization: Bearer <access token>`. The API
   verifies the token itself (`app/auth.py`); it does not call Supabase per request.
@@ -57,3 +54,23 @@ Token verification (Day 3).
 - `CurrentUser` is the dependency later routes use. Business membership and roles are checked
   per business in Day 4, not here; a valid token alone grants access to no tenant data.
 - Tests use locally generated keys and a fake key resolver; no Supabase account is needed.
+
+## Business accounts API (Day 4)
+Routes (all need sign-in): `POST/GET /businesses`, `GET/PATCH /businesses/{id}`,
+`GET /businesses/{id}/members`, `PATCH/DELETE /businesses/{id}/members/{user_id}`.
+
+- **Queries run as the signed-in user.** `PostgresBusinessStore` sets the user's claims and
+  `set local role authenticated` inside a transaction (what PostgREST does), so row-level security
+  stays the tenant boundary even though the API talks to Postgres directly. No `service_role`
+  is used here. Set `LEADFLOW_DATABASE_URL`; without it the routes answer 503.
+- **Not a member means 404, not 403**, so a business id never reveals whether it exists.
+  Member-but-not-owner means 403. Removing the last owner means 409 `last_owner` (the database
+  trigger is the source of truth; the API maps its error).
+- **Roles**: owners rename, change roles and remove anyone; any member can read and leave.
+  Role names are validated at the edge and again by the database enum.
+- **One contract, two stores.** `InMemoryBusinessStore` is the fake used by fast tests; every API
+  test also runs against the Postgres store when a database is available (`scripts/test-db.sh`),
+  so the fake cannot drift from real behaviour.
+- **Members are listed by user id only.** Emails live in Supabase `auth.users`, which the API role
+  cannot read; showing names arrives with invites (Day 7).
+- **Known limit**: one database connection per call. Add a pool when traffic needs it.

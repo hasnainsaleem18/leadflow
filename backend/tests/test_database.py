@@ -5,7 +5,6 @@ create databases and roles. Each run uses a new database and drops it afterwards
 """
 
 import json
-import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -18,35 +17,15 @@ import pytest
 psycopg = pytest.importorskip("psycopg")
 
 from psycopg import Connection, errors, sql  # noqa: E402
-from psycopg.conninfo import conninfo_to_dict, make_conninfo  # noqa: E402
 
-ADMIN_URL = os.environ.get("LEADFLOW_TEST_DATABASE_URL", "")
+from tests.conftest import ADMIN_URL  # noqa: E402
+
 pytestmark = pytest.mark.skipif(not ADMIN_URL, reason="LEADFLOW_TEST_DATABASE_URL not set")
 
 ROOT = Path(__file__).resolve().parents[2]
 SHIM = Path(__file__).parent / "db" / "supabase_shim.sql"
 
 Db = Connection[tuple[Any, ...]]
-
-
-@pytest.fixture(scope="module")
-def database_url() -> Iterator[str]:
-    host = str(conninfo_to_dict(ADMIN_URL).get("host", ""))
-    # The tests create roles and databases, so refuse anything that is not local.
-    if not (host in ("", "localhost", "127.0.0.1") or host.startswith("/")):
-        pytest.fail("LEADFLOW_TEST_DATABASE_URL must point at a local Postgres")
-    name = sql.Identifier(f"leadflow_test_{uuid4().hex}")
-    url = make_conninfo(ADMIN_URL, dbname=name.as_string().strip('"'))
-    with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
-        admin.execute(sql.SQL("create database {}").format(name))
-    try:
-        with psycopg.connect(url) as db:
-            for script in [SHIM, *sorted((ROOT / "supabase" / "migrations").glob("*.sql"))]:
-                db.execute(script.read_bytes())
-        yield url
-    finally:
-        with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
-            admin.execute(sql.SQL("drop database {} with (force)").format(name))
 
 
 @pytest.fixture
@@ -163,8 +142,7 @@ def test_nobody_can_add_themselves_to_a_business(db: Db, acme: Tenant) -> None:
     intruder = new_user(db)
     with pytest.raises(errors.InsufficientPrivilege), acting_as(db, intruder):
         db.execute(
-            "insert into public.memberships (business_id, user_id, role) "
-            "values (%s, %s, 'owner')",
+            "insert into public.memberships (business_id, user_id, role) values (%s, %s, 'owner')",
             [acme.business, intruder],
         )
 
@@ -217,9 +195,7 @@ def test_last_owner_cannot_be_removed(db: Db, acme: Tenant, query: str) -> None:
 
 def test_owner_can_hand_over_and_leave(db: Db, acme: Tenant) -> None:
     with acting_as(db, acme.owner):
-        db.execute(
-            "update public.memberships set role = 'owner' where user_id = %s", [acme.member]
-        )
+        db.execute("update public.memberships set role = 'owner' where user_id = %s", [acme.member])
         left = db.execute("delete from public.memberships where user_id = %s", [acme.owner])
         assert left.rowcount == 1
 
@@ -244,8 +220,7 @@ def test_deleting_a_business_removes_its_data(db: Db, acme: Tenant, globex: Tena
 def test_invalid_leads_are_rejected(db: Db, acme: Tenant, columns: str, values: str) -> None:
     with pytest.raises(errors.CheckViolation), acting_as(db, acme.member):
         db.execute(
-            f"insert into public.leads (business_id, {columns}) "
-            f"values (%s, {values})".encode(),
+            f"insert into public.leads (business_id, {columns}) values (%s, {values})".encode(),
             [acme.business],
         )
 
