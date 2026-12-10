@@ -7,15 +7,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.auth import AuthUser, CurrentUser, build_verifier
+from app.businesses import BusinessStore, install_business_errors
+from app.businesses import router as businesses_router
 from app.config import Settings
 from app.errors import install_error_handling
+from app.stores import PostgresBusinessStore
 
 
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, business_store: BusinessStore | None = None
+) -> FastAPI:
     settings = settings or Settings()
     docs_enabled = settings.environment != "production"
     app = FastAPI(
@@ -26,7 +31,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if docs_enabled else None,
     )
     app.state.token_verifier = build_verifier(settings)
+    if business_store is None and settings.database_url:
+        business_store = PostgresBusinessStore(settings.database_url.get_secret_value())
+    app.state.business_store = business_store
     install_error_handling(app)
+    install_business_errors(app)
+    app.include_router(businesses_router)
     # Added last so it is outermost: error responses also carry CORS headers.
     app.add_middleware(
         CORSMiddleware,
