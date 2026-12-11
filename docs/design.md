@@ -74,3 +74,25 @@ Routes (all need sign-in): `POST/GET /businesses`, `GET/PATCH /businesses/{id}`,
 - **Members are listed by user id only.** Emails live in Supabase `auth.users`, which the API role
   cannot read; showing names arrives with invites (Day 7).
 - **Known limit**: one database connection per call. Add a pool when traffic needs it.
+
+## Web sign-in (Day 5)
+- **Supabase Auth, email and password**, through `@supabase/ssr`. The session lives in cookies the
+  server manages; the browser never handles the password except to post the form.
+- **Server actions** (`app/actions.ts`) call plain logic in `lib/auth/service.ts`, which depends on a
+  small `AuthClient` interface. Tests use a fake, so they need no Supabase project or keys.
+- **`proxy.ts`** refreshes the session and gates `/dashboard`. It uses `getUser()`, which asks
+  Supabase to validate the token, rather than trusting the cookie. The dashboard page checks again.
+  The redirect rules are a pure function (`lib/auth/routes.ts`) and are tested.
+- **No account enumeration**: wrong password and unknown email give the same message; sign-up says
+  "check your email" whether or not the address already exists.
+- **Validation twice**: the same rules run before calling Supabase (clear field errors, no wasted
+  calls) and Supabase enforces its own. Passwords: 10 to 72 bytes (bcrypt ignores the rest). Sign-in
+  does not apply the length rule, so older passwords still work.
+- **Safe redirects**: `next` must be a path on this site; absolute, `//` and backslash forms fall
+  back to `/dashboard`.
+- **Errors never echo the password.** Failed forms keep the email only.
+- **Unconfigured server**: pages render and explain the missing settings; protected pages redirect
+  to sign-in instead of crashing.
+- **Known limits**: no password reset, magic link or social sign-in yet. The Supabase project's
+  email confirmation setting decides whether sign-up asks for an inbox check. Not yet tested against
+  a live Supabase project; the form-level behaviour is covered by fakes.

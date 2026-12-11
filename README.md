@@ -2,14 +2,16 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. The API can create and manage business accounts; the web app has no
-sign-in or business screens yet, and there are no lead features to use.
+**Status:** early development. The API can create and manage business accounts, and the web app has
+sign-up, sign-in and sign-out; there are no business screens or lead features to use yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
 - API verifies Supabase sign-in tokens (`GET /me` returns the signed-in user); expired, forged,
   unsigned or wrong-audience tokens are rejected with 401
-- Next.js page (shadcn/ui) that shows whether the API is reachable
+- Next.js home page (shadcn/ui) that shows whether the API is reachable
+- Web sign-up, sign-in and sign-out with Supabase email and password; `/dashboard` is a placeholder
+  page that needs a signed-in user (needs the Supabase settings below to try it)
 - Business accounts API: create a business, list yours, rename it (owners), list members, change
   roles, remove members or leave; the last owner is protected and other people's businesses are
   invisible (needs `LEADFLOW_DATABASE_URL`, see Database)
@@ -18,7 +20,7 @@ sign-in or business screens yet, and there are no lead features to use.
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
-- Sign-up and business screens in the web app, team invites, and a lead capture form and API
+- Business screens in the web app, team invites, and a lead capture form and API
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -44,7 +46,9 @@ npm ci
 npm run dev
 ```
 
-The defaults work without configuration, except sign-in checks: set `LEADFLOW_SUPABASE_JWT_SECRET`
+The web app needs `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in
+`frontend/.env.local` (Supabase project settings, API page) for sign-in; without them the sign-in pages
+say so. The defaults otherwise work without configuration, except API sign-in checks: set `LEADFLOW_SUPABASE_JWT_SECRET`
 (or `LEADFLOW_SUPABASE_JWKS_URL`) and `LEADFLOW_DATABASE_URL` in `backend/.env` from your own
 Supabase project, otherwise protected routes answer 503. To change settings, copy `backend/.env.example` to
 `backend/.env` and `frontend/.env.example` to `frontend/.env.local`.
