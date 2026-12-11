@@ -1,4 +1,7 @@
+import Link from "next/link";
+
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getHealth } from "@/lib/api";
 
@@ -22,7 +25,15 @@ export default async function Home() {
             Lead capture, scoring and follow-up for small businesses. In early development.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="grid gap-4">
+          <div className="flex gap-2">
+            <Button asChild>
+              <Link href="/sign-up">Create account</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/sign-in">Sign in</Link>
+            </Button>
+          </div>
           <Badge variant={online ? "default" : "destructive"}>
             {online ? "API online" : "API unreachable"}
           </Badge>
