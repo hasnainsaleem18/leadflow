@@ -9,7 +9,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 - [x] Day 3 (10 Dec 2026): Backend auth: verify Supabase access tokens; current-user dependency
 - [x] Day 4 (11 Dec 2026): Business accounts API: create a business, list my businesses, owner/member roles
 - [x] Day 5 (12 Dec 2026): Frontend sign-up, sign-in and sign-out with Supabase auth
-- [ ] Day 6 (13 Dec 2026): Onboarding screen: create your business
+- [x] Day 6 (13 Dec 2026): Onboarding screen: create your business
 - [ ] Day 7 (14 Dec 2026): Team members: invite records and role checks (no email is sent)
 
 ## Week 2: lead capture

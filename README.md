@@ -2,16 +2,17 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. The API can create and manage business accounts, and the web app has
-sign-up, sign-in and sign-out; there are no business screens or lead features to use yet.
+**Status:** early development. You can sign up, create your business and see it on the dashboard.
+There are no lead features to use yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
 - API verifies Supabase sign-in tokens (`GET /me` returns the signed-in user); expired, forged,
   unsigned or wrong-audience tokens are rejected with 401
 - Next.js home page (shadcn/ui) that shows whether the API is reachable
-- Web sign-up, sign-in and sign-out with Supabase email and password; `/dashboard` is a placeholder
-  page that needs a signed-in user (needs the Supabase settings below to try it)
+- Web sign-up, sign-in and sign-out with Supabase email and password
+- Onboarding: a new user is asked to create their business, then the dashboard shows it with their
+  role (needs the Supabase and database settings below to try it)
 - Business accounts API: create a business, list yours, rename it (owners), list members, change
   roles, remove members or leave; the last owner is protected and other people's businesses are
   invisible (needs `LEADFLOW_DATABASE_URL`, see Database)
@@ -20,7 +21,7 @@ sign-up, sign-in and sign-out; there are no business screens or lead features to
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
-- Business screens in the web app, team invites, and a lead capture form and API
+- Team invites and member screens, and a lead capture form and API
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -52,6 +53,9 @@ say so. The defaults otherwise work without configuration, except API sign-in ch
 (or `LEADFLOW_SUPABASE_JWKS_URL`) and `LEADFLOW_DATABASE_URL` in `backend/.env` from your own
 Supabase project, otherwise protected routes answer 503. To change settings, copy `backend/.env.example` to
 `backend/.env` and `frontend/.env.example` to `frontend/.env.local`.
+
+To try sign-up through to your dashboard, apply the database schema (below), set both the API and web
+settings above, and run both servers. Then open http://localhost:3000/sign-up.
 
 ## Database
 The schema is in `supabase/migrations/`. The business routes use it through `LEADFLOW_DATABASE_URL`. To use it in your own Supabase
