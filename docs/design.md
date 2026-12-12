@@ -96,3 +96,18 @@ Routes (all need sign-in): `POST/GET /businesses`, `GET/PATCH /businesses/{id}`,
 - **Known limits**: no password reset, magic link or social sign-in yet. The Supabase project's
   email confirmation setting decides whether sign-up asks for an inbox check. Not yet tested against
   a live Supabase project; the form-level behaviour is covered by fakes.
+
+## Onboarding (Day 6)
+- **Flow**: `/dashboard` sends a user with no business to `/onboarding`; `/onboarding` sends a user
+  who has one back. Both pages are gated by the proxy and check the session again themselves.
+- **The browser never calls the business API.** Server components and a server action call it with the
+  user's access token, so the token stays out of client code and the API needs no new CORS rules.
+  The API verifies the token itself. The client refuses redirects so the token is not forwarded.
+- **One business from this screen.** The action lists first and creates only if there is none, so a
+  stale tab or a retry after a lost response does not make a second one. The API still allows several
+  businesses per user; two truly simultaneous submissions could both succeed.
+- **Failures stay on the page.** A signed-in user is never bounced to sign-in by an API error, which
+  would loop. Outages and rejected sessions are explained, and sign-out stays available.
+- **Name rules** (1 to 120 characters, no control characters) are checked in the web app for a clear
+  message and again by the API.
+- Logic is in `lib/businesses/service.ts` behind a `BusinessApi` interface, tested with a fake.

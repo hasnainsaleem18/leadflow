@@ -9,7 +9,9 @@ import {
   type FormState,
 } from "@/lib/auth/service";
 import { safeNextPath } from "@/lib/auth/validation";
-import { createAuthClient } from "@/lib/supabase/server";
+import { businessApi } from "@/lib/businesses/api";
+import { handleCreateBusiness, type OnboardingState } from "@/lib/businesses/service";
+import { createAuthClient, getSignedInUser } from "@/lib/supabase/server";
 
 const NOT_CONFIGURED: FormState = {
   status: "error",
@@ -36,4 +38,16 @@ export async function signOutAction(): Promise<void> {
   const client = await createAuthClient();
   if (client) await handleSignOut(client);
   redirect("/sign-in");
+}
+
+export async function createBusinessAction(
+  _prev: OnboardingState,
+  data: FormData,
+): Promise<OnboardingState> {
+  // Server actions can be called directly, so check the session here too.
+  const user = await getSignedInUser();
+  if (!user) redirect("/sign-in?next=%2Fonboarding");
+  const state = await handleCreateBusiness(businessApi(user.accessToken), data);
+  if (state.status === "done") redirect("/dashboard");
+  return state;
 }
