@@ -1,6 +1,6 @@
 /** Which pages need a signed-in user. Pure, so the rules can be tested without a server. */
 
-const PROTECTED_PREFIXES = ["/dashboard"];
+const PROTECTED_PREFIXES = ["/dashboard", "/onboarding"];
 const GUEST_ONLY = ["/sign-in", "/sign-up"];
 
 function matches(pathname: string, prefix: string): boolean {

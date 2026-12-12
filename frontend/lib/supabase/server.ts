@@ -34,6 +34,23 @@ export async function createSupabase() {
   });
 }
 
+export interface SignedInUser {
+  email: string | null;
+  /** Sent to the LeadFlow API, which verifies it itself. Never pass it to the browser or logs. */
+  accessToken: string;
+}
+
+export async function getSignedInUser(): Promise<SignedInUser | null> {
+  const supabase = await createSupabase();
+  if (!supabase) return null;
+  // getUser() validates the token with Supabase; getSession() alone would trust the cookie.
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return null;
+  const { data: stored } = await supabase.auth.getSession();
+  if (!stored.session) return null;
+  return { email: data.user.email ?? null, accessToken: stored.session.access_token };
+}
+
 export async function createAuthClient(): Promise<AuthClient | null> {
   const supabase = await createSupabase();
   if (!supabase) return null;

@@ -9,6 +9,13 @@ describe("decideRoute", () => {
       to: "/sign-in?next=%2Fdashboard%2Fleads",
     });
   });
+  it("protects onboarding", () => {
+    expect(decideRoute("/onboarding", false)).toEqual({
+      action: "redirect",
+      to: "/sign-in?next=%2Fonboarding",
+    });
+    expect(decideRoute("/onboarding", true)).toEqual({ action: "allow" });
+  });
   it("lets signed-in users in", () => {
     expect(decideRoute("/dashboard", true)).toEqual({ action: "allow" });
   });
