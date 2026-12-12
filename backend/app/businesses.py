@@ -17,8 +17,15 @@ from app.auth import CurrentUser
 from app.errors import error_response
 
 Role = Literal["owner", "member"]
+# Control characters are refused: Postgres cannot store NUL, and the rest have no place in a name.
 BusinessName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=120,
+        pattern=r"^[^\x00-\x1f\x7f-\x9f]*$",
+    ),
 ]
 
 

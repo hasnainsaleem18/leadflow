@@ -208,3 +208,23 @@ def test_businesses_are_listed_oldest_first(api: Api) -> None:
     me = api.user()
     first, second = api.create(me, "A"), api.create(me, "B")
     assert [b["id"] for b in api.call(me, "GET", "/businesses").json()] == [str(first), str(second)]
+
+
+@pytest.mark.parametrize("name", ["Ac\x00me", "Acme\nLtd", "Acme\x1b[31m", "Ac\x85me"])
+def test_names_with_control_characters_are_rejected(api: Api, name: str) -> None:
+    user = api.user()
+    business = api.create(user)
+
+    created = api.call(user, "POST", "/businesses", json={"name": name})
+    renamed = api.call(user, "PATCH", f"/businesses/{business}", json={"name": name})
+
+    assert created.status_code == renamed.status_code == 422
+    assert [b["name"] for b in api.call(user, "GET", "/businesses").json()] == ["Acme"]
+
+
+def test_names_in_any_language_are_accepted(api: Api) -> None:
+    user = api.user()
+    name = "Café Zoë & Sons — کاروبار 🌱"
+    response = api.call(user, "POST", "/businesses", json={"name": f"  {name}  "})
+    assert response.status_code == 201
+    assert response.json()["name"] == name
