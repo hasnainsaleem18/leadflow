@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -12,14 +13,29 @@ from psycopg import errors
 from psycopg.rows import dict_row
 
 from app.businesses import (
+    INVITE_LIFETIME,
     Business,
     Forbidden,
+    Invite,
+    InviteConflict,
+    InviteInvalid,
+    IssuedInvite,
     LastOwner,
     Member,
     NotFound,
     Role,
     StoreUnavailable,
+    hash_invite_code,
+    new_invite_code,
 )
+
+
+@dataclass
+class _OpenInvite:
+    business: UUID
+    invited_by: UUID
+    code_hash: bytes
+    invite: Invite
 
 
 class InMemoryBusinessStore:
@@ -28,9 +44,10 @@ class InMemoryBusinessStore:
     def __init__(self) -> None:
         self._businesses: dict[UUID, tuple[str, datetime]] = {}
         self._members: dict[UUID, dict[UUID, Member]] = {}
+        self._invites: dict[UUID, _OpenInvite] = {}  # open invites only
 
     def add_member(self, business: UUID, user: UUID, role: Role = "member") -> None:
-        """Seed helper for tests; real invitations arrive with the team feature."""
+        """Seed helper for tests that need a member without going through an invite."""
         now = datetime.now(UTC)
         self._members[business][user] = Member(user_id=user, role=role, created_at=now)
 
@@ -82,6 +99,8 @@ class InMemoryBusinessStore:
             raise LastOwner
         updated = target.model_copy(update={"role": role})
         self._members[business][member] = updated
+        if role != "owner":
+            self._drop_invites_by(business, member)
         return updated
 
     def remove_member(self, user: UUID, business: UUID, member: UUID) -> None:
@@ -94,9 +113,66 @@ class InMemoryBusinessStore:
         if target.role == "owner" and self._owners(business) == 1:
             raise LastOwner
         del self._members[business][member]
+        self._drop_invites_by(business, member)
         if not self._members[business]:  # unreachable while an owner is required; kept for safety
             del self._members[business]
             del self._businesses[business]
+
+    def _require_owner(self, user: UUID, business: UUID) -> None:
+        if self._role(user, business) != "owner":
+            raise Forbidden
+
+    def _drop_invites_by(self, business: UUID, inviter: UUID) -> None:
+        self._invites = {
+            key: entry
+            for key, entry in self._invites.items()
+            if (entry.business, entry.invited_by) != (business, inviter)
+        }
+
+    def create_invite(self, user: UUID, business: UUID, email: str, role: Role) -> IssuedInvite:
+        self._require_owner(user, business)
+        self._invites = {
+            key: entry
+            for key, entry in self._invites.items()
+            if (entry.business, entry.invite.email) != (business, email)
+        }
+        code, now = new_invite_code(), datetime.now(UTC)
+        invite = Invite(
+            id=uuid4(), email=email, role=role, created_at=now, expires_at=now + INVITE_LIFETIME
+        )
+        self._invites[invite.id] = _OpenInvite(business, user, hash_invite_code(code), invite)
+        return IssuedInvite(**invite.model_dump(), code=code)
+
+    def invites(self, user: UUID, business: UUID) -> list[Invite]:
+        self._require_owner(user, business)
+        now = datetime.now(UTC)
+        found = [
+            entry.invite
+            for entry in self._invites.values()
+            if entry.business == business and entry.invite.expires_at > now
+        ]
+        return sorted(found, key=lambda i: (i.created_at, i.id))
+
+    def revoke_invite(self, user: UUID, business: UUID, invite: UUID) -> None:
+        self._require_owner(user, business)
+        entry = self._invites.get(invite)
+        if entry is None or entry.business != business:
+            raise NotFound
+        del self._invites[invite]
+
+    def accept_invite(self, user: UUID, email: str | None, code: str) -> Business:
+        digest = hash_invite_code(code)
+        entry = next((e for e in self._invites.values() if e.code_hash == digest), None)
+        if (
+            entry is None
+            or entry.invite.expires_at <= datetime.now(UTC)
+            or (email or "").lower() != entry.invite.email
+        ):
+            raise InviteInvalid
+        if user not in self._members[entry.business]:
+            self.add_member(entry.business, user, entry.invite.role)
+        del self._invites[entry.invite.id]
+        return self._view(user, entry.business)
 
 
 class PostgresBusinessStore:
@@ -111,7 +187,9 @@ class PostgresBusinessStore:
         self._url = database_url
 
     @contextmanager
-    def _as_user(self, user: UUID) -> Iterator[psycopg.Connection[dict[str, Any]]]:
+    def _as_user(
+        self, user: UUID, email: str | None = None
+    ) -> Iterator[psycopg.Connection[dict[str, Any]]]:
         try:
             connection = psycopg.connect(self._url, row_factory=dict_row, connect_timeout=5)
         except psycopg.OperationalError as exc:
@@ -120,7 +198,7 @@ class PostgresBusinessStore:
             with connection.transaction():
                 connection.execute(
                     "select set_config('request.jwt.claims', %s, true)",
-                    [json.dumps({"sub": str(user), "role": "authenticated"})],
+                    [json.dumps({"sub": str(user), "role": "authenticated", "email": email})],
                 )
                 connection.execute("set local role authenticated")
                 try:
@@ -225,3 +303,67 @@ class PostgresBusinessStore:
                 raise LastOwner from exc
             if row is None:
                 raise NotFound
+
+    def _require_owner(
+        self, db: psycopg.Connection[dict[str, Any]], user: UUID, business: UUID
+    ) -> None:
+        if self._role(db, user, business) != "owner":
+            raise Forbidden
+
+    def create_invite(self, user: UUID, business: UUID, email: str, role: Role) -> IssuedInvite:
+        code = new_invite_code()
+        with self._as_user(user) as db:
+            self._require_owner(db, user, business)
+            db.execute(
+                """update public.invites set revoked_at = now()
+                   where business_id = %s and email = %s
+                     and accepted_at is null and revoked_at is null""",
+                [business, email],
+            )
+            try:
+                row = db.execute(
+                    """insert into public.invites (business_id, email, role, token_hash)
+                       values (%s, %s, %s, %s)
+                       returning id, email, role, created_at, expires_at""",
+                    [business, email, role, hash_invite_code(code)],
+                ).fetchone()
+            except errors.UniqueViolation as exc:
+                raise InviteConflict from exc
+            assert row is not None
+            return IssuedInvite(**row, code=code)
+
+    def invites(self, user: UUID, business: UUID) -> list[Invite]:
+        with self._as_user(user) as db:
+            self._require_owner(db, user, business)
+            rows = db.execute(
+                """select id, email, role, created_at, expires_at from public.invites
+                   where business_id = %s and accepted_at is null and revoked_at is null
+                     and expires_at > now()
+                   order by created_at, id""",
+                [business],
+            ).fetchall()
+            return [Invite(**r) for r in rows]
+
+    def revoke_invite(self, user: UUID, business: UUID, invite: UUID) -> None:
+        with self._as_user(user) as db:
+            self._require_owner(db, user, business)
+            row = db.execute(
+                """update public.invites set revoked_at = now()
+                   where business_id = %s and id = %s
+                     and accepted_at is null and revoked_at is null
+                   returning id""",
+                [business, invite],
+            ).fetchone()
+            if row is None:
+                raise NotFound
+
+    def accept_invite(self, user: UUID, email: str | None, code: str) -> Business:
+        with self._as_user(user, email) as db:
+            try:
+                row = db.execute("select public.accept_invite(%s) as id", [code]).fetchone()
+            except errors.NoDataFound as exc:
+                raise InviteInvalid from exc
+            except errors.ForeignKeyViolation as exc:  # token for a user that no longer exists
+                raise Forbidden from exc
+            assert row is not None
+            return self._business(db, user, row["id"])

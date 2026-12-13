@@ -257,3 +257,83 @@ def test_concurrent_demotions_cannot_leave_a_business_ownerless(database_url: st
     finally:
         with psycopg.connect(database_url) as cleanup:
             cleanup.execute("delete from public.businesses where id = %s", [tenant.business])
+
+
+def add_invite(db: Db, tenant: Tenant, code: str, email: str = "sam@example.com") -> UUID:
+    with acting_as(db, tenant.owner):
+        invite: UUID = scalar(
+            db,
+            "insert into public.invites (business_id, email, token_hash) "
+            "values (%s, %s, sha256(convert_to(%s, 'UTF8'))) returning id",
+            tenant.business,
+            email,
+            code,
+        )
+    return invite
+
+
+def test_invites_are_visible_to_owners_of_that_business_only(db: Db) -> None:
+    ours, theirs = make_tenant(db, "Ours"), make_tenant(db, "Theirs")
+    add_invite(db, ours, "code-ours")
+    for user, expected in ((ours.owner, 1), (ours.member, 0), (theirs.owner, 0)):
+        with acting_as(db, user):
+            assert scalar(db, "select count(id) from public.invites") == expected
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "select token_hash from public.invites",
+        "update public.invites set role = 'owner'",
+        "update public.invites set expires_at = now() + interval '1 year'",
+        "delete from public.invites",
+    ],
+)
+def test_owner_cannot_read_hashes_or_rewrite_invites(db: Db, statement: str) -> None:
+    tenant = make_tenant(db, "Acme")
+    add_invite(db, tenant, "code-1")
+    with pytest.raises(errors.InsufficientPrivilege):
+        with acting_as(db, tenant.owner):
+            db.execute(statement.encode())
+
+
+def test_revoked_invite_cannot_be_revived(db: Db) -> None:
+    tenant = make_tenant(db, "Acme")
+    add_invite(db, tenant, "code-2")
+    with acting_as(db, tenant.owner):
+        db.execute("update public.invites set revoked_at = now()")
+        changed = db.execute("update public.invites set revoked_at = null")
+        assert changed.rowcount == 0
+
+
+@pytest.mark.parametrize("who", ["member", "outsider"])
+def test_non_owners_cannot_create_invites(db: Db, who: str) -> None:
+    tenant = make_tenant(db, "Acme")
+    user = tenant.member if who == "member" else new_user(db)
+    with pytest.raises(errors.InsufficientPrivilege):
+        with acting_as(db, user):
+            db.execute(
+                "insert into public.invites (business_id, email, token_hash) "
+                "values (%s, 'x@example.com', sha256('x'))",
+                [tenant.business],
+            )
+
+
+def test_expired_invite_is_refused(db: Db) -> None:
+    tenant = make_tenant(db, "Acme")
+    invite = add_invite(db, tenant, "code-3")
+    db.execute("update public.invites set expires_at = now() where id = %s", [invite])
+    newcomer = new_user(db)
+    with pytest.raises(errors.NoDataFound):
+        with acting_as(db, newcomer):
+            db.execute(
+                "select set_config('request.jwt.claims', %s, true)",
+                [json.dumps({"sub": str(newcomer), "email": "sam@example.com"})],
+            )
+            db.execute("select public.accept_invite('code-3')")
+
+
+def test_anonymous_cannot_accept_invites(db: Db) -> None:
+    with pytest.raises(errors.InsufficientPrivilege):
+        with acting_as(db, None, "anon"):
+            db.execute("select public.accept_invite('anything')")
