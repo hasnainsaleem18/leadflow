@@ -2,7 +2,7 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. You can sign up, create your business and see it on the dashboard.
+**Status:** early development. You can sign up, create your business and invite people to it.
 There are no lead features to use yet.
 
 ## What works
@@ -16,12 +16,16 @@ There are no lead features to use yet.
 - Business accounts API: create a business, list yours, rename it (owners), list members, change
   roles, remove members or leave; the last owner is protected and other people's businesses are
   invisible (needs `LEADFLOW_DATABASE_URL`, see Database)
-- Database schema for businesses, memberships and leads, with row-level security keeping each
+- Team invites: an owner creates a one-time code for an email address (API and web). Nothing is
+  emailed; you pass the code on. Accepting needs the code and a sign-in with that address. Codes
+  expire after 7 days and can be revoked
+- Database schema for businesses, memberships, invites and leads, with row-level security keeping each
   business's data separate
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
-- Team invites and member screens, and a lead capture form and API
+- Member management screens (roles and removal are API only today)
+- A lead capture form and API
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -56,6 +60,10 @@ Supabase project, otherwise protected routes answer 503. To change settings, cop
 
 To try sign-up through to your dashboard, apply the database schema (below), set both the API and web
 settings above, and run both servers. Then open http://localhost:3000/sign-up.
+
+To try an invite, press **Invite** next to your business on the dashboard and enter a second email
+address. Sign up with that address in another browser, open http://localhost:3000/invite and paste
+the code. Leave email confirmation switched on in Supabase, so people can only use addresses they own.
 
 ## Database
 The schema is in `supabase/migrations/`. The business routes use it through `LEADFLOW_DATABASE_URL`. To use it in your own Supabase

@@ -28,7 +28,7 @@
 - **Two layers**: grants limit which operations and columns exist at all; policies limit which rows.
   Supabase's default grants are revoked, and a lead's `business_id` is not updatable.
 - **Creating a business** only happens through `create_business()`, which makes the caller the owner.
-  Nobody can insert a membership directly; adding people arrives with invites (Day 7).
+  Nobody can insert a membership directly; people join through invites (below).
 - **Policy helpers** are `security definer` functions in the unexposed `private` schema, so
   membership policies do not recurse.
 - **Last owner**: a trigger refuses to remove or demote it, locking the business row so two
@@ -72,7 +72,7 @@ Routes (all need sign-in): `POST/GET /businesses`, `GET/PATCH /businesses/{id}`,
   test also runs against the Postgres store when a database is available (`scripts/test-db.sh`),
   so the fake cannot drift from real behaviour.
 - **Members are listed by user id only.** Emails live in Supabase `auth.users`, which the API role
-  cannot read; showing names arrives with invites (Day 7).
+  cannot read, so member screens need a profile table first.
 - **Known limit**: one database connection per call. Add a pool when traffic needs it.
 
 ## Web sign-in (Day 5)
@@ -111,3 +111,24 @@ Routes (all need sign-in): `POST/GET /businesses`, `GET/PATCH /businesses/{id}`,
 - **Name rules** (1 to 120 characters, no control characters) are checked in the web app for a clear
   message and again by the API.
 - Logic is in `lib/businesses/service.ts` behind a `BusinessApi` interface, tested with a fake.
+
+## Team invites (Day 7)
+Routes: `POST/GET /businesses/{id}/invites`, `DELETE /businesses/{id}/invites/{invite_id}` (owners)
+and `POST /invites/accept` (any signed-in user).
+
+- **No email is sent.** The owner gets a random 256-bit code once and passes it on.
+- **Only the SHA-256 of the code is stored**, and signed-in users cannot read that column.
+- **Two things are needed to join**: the code, and a token whose `email` matches the invite. A leaked
+  code is useless to another account. This relies on Supabase email confirmation being on; with it
+  off, anyone holding the code could register the invited address.
+- **One open invite per address.** Inviting again revokes the earlier code. Codes work once and
+  expire after 7 days. Revoked invites cannot be revived; accepted ones cannot be edited.
+- **Former owners keep no way back in.** Demoting or removing an owner revokes the invites they made,
+  and accepting checks the inviter is still an owner.
+- **Accepting never changes an existing member's role.**
+- **Joining goes through one database function**, `accept_invite()`, because the newcomer has no
+  access to the business yet. Every refusal looks the same.
+- **The code travels in request bodies, never URLs**, so it does not land in access logs.
+- **Known limits**: no rate limit on creating or accepting invites yet (guessing a code is not
+  practical). An unused invite for someone who is already a member stays open until it expires or is
+  revoked, so revoke it if you remove that person.
