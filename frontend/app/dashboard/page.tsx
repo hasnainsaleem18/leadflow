@@ -40,13 +40,25 @@ export default async function DashboardPage() {
                     className="flex items-center justify-between gap-3 rounded-md border p-3"
                   >
                     <span className="min-w-0 break-words font-medium">{business.name}</span>
-                    <Badge variant="outline">
-                      {business.role === "owner" ? "Owner" : "Member"}
-                    </Badge>
+                    <span className="flex items-center gap-2">
+                      {business.role === "owner" && (
+                        <Button asChild variant="ghost" size="sm">
+                          <Link href={`/team/${business.id}`}>
+                            Invite<span className="sr-only"> people to {business.name}</span>
+                          </Link>
+                        </Button>
+                      )}
+                      <Badge variant="outline">
+                        {business.role === "owner" ? "Owner" : "Member"}
+                      </Badge>
+                    </span>
                   </li>
                 ))}
               </ul>
               <p className="text-sm text-muted-foreground">Leads will appear here.</p>
+              <Link className="text-sm underline" href="/invite">
+                Join another business with an invite code
+              </Link>
             </>
           ) : (
             <>
