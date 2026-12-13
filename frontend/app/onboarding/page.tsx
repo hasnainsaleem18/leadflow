@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { createBusinessAction, signOutAction } from "@/app/actions";
@@ -37,6 +38,12 @@ export default async function OnboardingPage() {
             </p>
           )}
           <OnboardingForm action={createBusinessAction} />
+          <p className="text-sm text-muted-foreground">
+            Joining someone else&apos;s business?{" "}
+            <Link className="underline" href="/invite">
+              Enter your invite code
+            </Link>
+          </p>
           <form action={signOutAction}>
             <Button type="submit" variant="ghost" size="sm">
               Sign out ({user.email ?? "current account"})

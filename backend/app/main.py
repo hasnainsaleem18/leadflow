@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.auth import AuthUser, CurrentUser, build_verifier
-from app.businesses import BusinessStore, install_business_errors
+from app.businesses import BusinessStore, install_business_errors, invites_router
 from app.businesses import router as businesses_router
 from app.config import Settings
 from app.errors import install_error_handling
@@ -37,6 +37,7 @@ def create_app(
     install_error_handling(app)
     install_business_errors(app)
     app.include_router(businesses_router)
+    app.include_router(invites_router)
     # Added last so it is outermost: error responses also carry CORS headers.
     app.add_middleware(
         CORSMiddleware,

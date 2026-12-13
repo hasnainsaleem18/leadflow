@@ -23,7 +23,7 @@ export interface ApiOptions {
 }
 
 interface RequestInput {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "DELETE";
   token?: string;
   body?: unknown;
   timeoutMs: number;
@@ -110,4 +110,91 @@ export async function createBusiness(
 ): Promise<Business> {
   const input = { method: "POST" as const, token, body: { name }, timeoutMs: 10_000 };
   return parseBusiness(await requestJson("/businesses", input, options));
+}
+
+export interface Invite {
+  id: string;
+  email: string;
+  role: "owner" | "member";
+  expiresAt: string;
+}
+
+export interface IssuedInvite extends Invite {
+  /** Shown once. The API only stores a hash of it. */
+  code: string;
+}
+
+function parseInvite(value: unknown): Invite {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const { id, email, role, expires_at: expiresAt } = raw;
+  if (
+    typeof id !== "string" ||
+    typeof email !== "string" ||
+    (role !== "owner" && role !== "member") ||
+    typeof expiresAt !== "string"
+  ) {
+    throw new ApiError("invalid_response", "The API sent an unexpected response.");
+  }
+  return { id, email, role, expiresAt };
+}
+
+/** Ids go into URL paths, so anything that is not a UUID is refused before a request is made. */
+export function isUuid(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  );
+}
+
+function invitePath(businessId: string, inviteId?: string): string {
+  if (!isUuid(businessId) || (inviteId !== undefined && !isUuid(inviteId))) {
+    throw new ApiError("not_found", "Not found.", 404);
+  }
+  return `/businesses/${businessId}/invites${inviteId ? `/${inviteId}` : ""}`;
+}
+
+export async function listInvites(
+  token: string,
+  businessId: string,
+  options: ApiOptions = {},
+): Promise<Invite[]> {
+  const body = await requestJson(invitePath(businessId), { token, timeoutMs: 5000 }, options);
+  if (!Array.isArray(body)) {
+    throw new ApiError("invalid_response", "The API sent an unexpected response.");
+  }
+  return body.map(parseInvite);
+}
+
+export async function createInvite(
+  token: string,
+  businessId: string,
+  invite: { email: string; role: "owner" | "member" },
+  options: ApiOptions = {},
+): Promise<IssuedInvite> {
+  const input = { method: "POST" as const, token, body: invite, timeoutMs: 10_000 };
+  const body = await requestJson(invitePath(businessId), input, options);
+  const { code } = (body ?? {}) as { code?: unknown };
+  if (typeof code !== "string") {
+    throw new ApiError("invalid_response", "The API sent an unexpected response.");
+  }
+  return { ...parseInvite(body), code };
+}
+
+export async function revokeInvite(
+  token: string,
+  businessId: string,
+  inviteId: string,
+  options: ApiOptions = {},
+): Promise<void> {
+  const input = { method: "DELETE" as const, token, timeoutMs: 10_000 };
+  await requestJson(invitePath(businessId, inviteId), input, options);
+}
+
+export async function acceptInvite(
+  token: string,
+  code: string,
+  options: ApiOptions = {},
+): Promise<Business> {
+  const input = { method: "POST" as const, token, body: { code }, timeoutMs: 10_000 };
+  return parseBusiness(await requestJson("/invites/accept", input, options));
 }

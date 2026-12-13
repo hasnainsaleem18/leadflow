@@ -16,6 +16,12 @@ describe("decideRoute", () => {
     });
     expect(decideRoute("/onboarding", true)).toEqual({ action: "allow" });
   });
+  it("protects the team and invite pages", () => {
+    for (const path of ["/team/abc", "/invite"]) {
+      expect(decideRoute(path, false)).toMatchObject({ action: "redirect" });
+      expect(decideRoute(path, true)).toEqual({ action: "allow" });
+    }
+  });
   it("lets signed-in users in", () => {
     expect(decideRoute("/dashboard", true)).toEqual({ action: "allow" });
   });

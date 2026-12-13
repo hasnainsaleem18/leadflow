@@ -17,7 +17,7 @@ export type OnboardingState =
   | { status: "error"; name: string; message?: string; nameError?: string }
   | { status: "done" };
 
-function describeFailure(error: unknown): string {
+export function describeFailure(error: unknown): string {
   // Anything that is not an API failure is a bug; let the framework report it.
   if (!(error instanceof ApiError)) throw error;
   if (error.status === 401) {

@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
@@ -11,6 +12,15 @@ import {
 import { safeNextPath } from "@/lib/auth/validation";
 import { businessApi } from "@/lib/businesses/api";
 import { handleCreateBusiness, type OnboardingState } from "@/lib/businesses/service";
+import { inviteApi } from "@/lib/invites/api";
+import {
+  handleAcceptInvite,
+  handleCreateInvite,
+  handleRevokeInvite,
+  type AcceptState,
+  type InviteState,
+  type RevokeState,
+} from "@/lib/invites/service";
 import { createAuthClient, getSignedInUser } from "@/lib/supabase/server";
 
 const NOT_CONFIGURED: FormState = {
@@ -48,6 +58,41 @@ export async function createBusinessAction(
   const user = await getSignedInUser();
   if (!user) redirect("/sign-in?next=%2Fonboarding");
   const state = await handleCreateBusiness(businessApi(user.accessToken), data);
+  if (state.status === "done") redirect("/dashboard");
+  return state;
+}
+
+export async function createInviteAction(
+  businessId: string,
+  _prev: InviteState,
+  data: FormData,
+): Promise<InviteState> {
+  const user = await getSignedInUser();
+  if (!user) redirect("/sign-in?next=%2Fdashboard");
+  // The API decides whether this user may invite to this business.
+  const state = await handleCreateInvite(inviteApi(user.accessToken), businessId, data);
+  if (state.status === "created") revalidatePath(`/team/${businessId}`);
+  return state;
+}
+
+export async function revokeInviteAction(
+  businessId: string,
+  inviteId: string,
+): Promise<RevokeState> {
+  const user = await getSignedInUser();
+  if (!user) redirect("/sign-in?next=%2Fdashboard");
+  const state = await handleRevokeInvite(inviteApi(user.accessToken), businessId, inviteId);
+  if (state.status === "done") revalidatePath(`/team/${businessId}`);
+  return state;
+}
+
+export async function acceptInviteAction(
+  _prev: AcceptState,
+  data: FormData,
+): Promise<AcceptState> {
+  const user = await getSignedInUser();
+  if (!user) redirect("/sign-in?next=%2Finvite");
+  const state = await handleAcceptInvite(inviteApi(user.accessToken), data);
   if (state.status === "done") redirect("/dashboard");
   return state;
 }
