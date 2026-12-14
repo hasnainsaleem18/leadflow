@@ -11,6 +11,8 @@ from app.businesses import BusinessStore, install_business_errors, invites_route
 from app.businesses import router as businesses_router
 from app.config import Settings
 from app.errors import install_error_handling
+from app.forms import install_form_errors, public_router
+from app.forms import router as forms_router
 from app.stores import PostgresBusinessStore
 
 
@@ -36,8 +38,11 @@ def create_app(
     app.state.business_store = business_store
     install_error_handling(app)
     install_business_errors(app)
+    install_form_errors(app)
     app.include_router(businesses_router)
     app.include_router(invites_router)
+    app.include_router(forms_router)
+    app.include_router(public_router)
     # Added last so it is outermost: error responses also carry CORS headers.
     app.add_middleware(
         CORSMiddleware,
