@@ -12,6 +12,8 @@ import {
 import { safeNextPath } from "@/lib/auth/validation";
 import { businessApi } from "@/lib/businesses/api";
 import { handleCreateBusiness, type OnboardingState } from "@/lib/businesses/service";
+import { formApi } from "@/lib/forms/api";
+import { handleRotateKey, handleSaveForm, type FormSettingsState } from "@/lib/forms/service";
 import { inviteApi } from "@/lib/invites/api";
 import {
   handleAcceptInvite,
@@ -94,5 +96,30 @@ export async function acceptInviteAction(
   if (!user) redirect("/sign-in?next=%2Finvite");
   const state = await handleAcceptInvite(inviteApi(user.accessToken), data);
   if (state.status === "done") redirect("/dashboard");
+  return state;
+}
+
+export async function saveFormAction(
+  businessId: string,
+  _prev: FormSettingsState,
+  data: FormData,
+): Promise<FormSettingsState> {
+  const user = await getSignedInUser();
+  if (!user) redirect("/sign-in?next=%2Fdashboard");
+  // The API decides whether this user may change this form.
+  const state = await handleSaveForm(formApi(user.accessToken), businessId, data);
+  if (state.status === "saved") revalidatePath(`/forms/${businessId}`);
+  return state;
+}
+
+export async function rotateKeyAction(
+  businessId: string,
+  _prev: FormSettingsState,
+  data: FormData,
+): Promise<FormSettingsState> {
+  const user = await getSignedInUser();
+  if (!user) redirect("/sign-in?next=%2Fdashboard");
+  const state = await handleRotateKey(formApi(user.accessToken), businessId, data);
+  if (state.status === "saved") revalidatePath(`/forms/${businessId}`);
   return state;
 }

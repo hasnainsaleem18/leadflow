@@ -1,0 +1,81 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+
+import { rotateKeyAction, saveFormAction } from "@/app/actions";
+import { RotateKeyForm } from "@/components/forms/rotate-key-form";
+import { SettingsForm } from "@/components/forms/settings-form";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { isUuid } from "@/lib/api";
+import { formApi } from "@/lib/forms/api";
+import { loadCaptureForm } from "@/lib/forms/service";
+import { getSignedInUser } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Capture form · LeadFlow" };
+
+export default async function CaptureFormPage({
+  params,
+}: {
+  params: Promise<{ businessId: string }>;
+}) {
+  const { businessId } = await params;
+  if (!isUuid(businessId)) notFound();
+  const user = await getSignedInUser();
+  if (!user) redirect("/sign-in?next=%2Fdashboard");
+
+  const view = await loadCaptureForm(formApi(user.accessToken), businessId);
+
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md items-center p-4">
+      <Card className="w-full">
+        <CardHeader>
+          <CardTitle>
+            <h1>Capture form</h1>
+          </CardTitle>
+          {view.status === "ok" && (
+            <CardDescription className="break-words">{view.business.name}</CardDescription>
+          )}
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          {view.status === "error" ? (
+            <p role="alert" className="text-sm text-destructive">
+              {view.message}
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-2 text-sm">
+                <h2 className="font-medium">Public key</h2>
+                <code className="select-all break-all rounded bg-muted p-2">
+                  {view.form.publicKey}
+                </code>
+                <p className="text-muted-foreground">
+                  The visitor page that uses this key is not built yet.
+                </p>
+              </div>
+              {view.business.role === "owner" ? (
+                <>
+                  <SettingsForm
+                    action={saveFormAction.bind(null, businessId)}
+                    heading={view.form.heading}
+                    enabled={view.form.enabled}
+                  />
+                  <RotateKeyForm
+                    action={rotateKeyAction.bind(null, businessId)}
+                  />
+                </>
+              ) : (
+                <p className="break-words text-sm">
+                  Heading: {view.form.heading}. The form is switched{" "}
+                  {view.form.enabled ? "on" : "off"}. Only an owner can change it.
+                </p>
+              )}
+            </>
+          )}
+          <Link className="text-sm underline" href="/dashboard">
+            Back to dashboard
+          </Link>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
