@@ -2,14 +2,14 @@
 
 import json
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, LiteralString
 from uuid import UUID, uuid4
 
 import psycopg
-from psycopg import errors
+from psycopg import errors, sql
 from psycopg.rows import dict_row
 
 from app.businesses import (
@@ -28,6 +28,13 @@ from app.businesses import (
     hash_invite_code,
     new_invite_code,
 )
+from app.forms import (
+    DEFAULT_HEADING,
+    CaptureForm,
+    FormUnavailable,
+    PublicForm,
+    new_form_key,
+)
 
 
 @dataclass
@@ -45,6 +52,7 @@ class InMemoryBusinessStore:
         self._businesses: dict[UUID, tuple[str, datetime]] = {}
         self._members: dict[UUID, dict[UUID, Member]] = {}
         self._invites: dict[UUID, _OpenInvite] = {}  # open invites only
+        self._forms: dict[UUID, CaptureForm] = {}
 
     def add_member(self, business: UUID, user: UUID, role: Role = "member") -> None:
         """Seed helper for tests that need a member without going through an invite."""
@@ -65,6 +73,9 @@ class InMemoryBusinessStore:
         business, now = uuid4(), datetime.now(UTC)
         self._businesses[business] = (name, now)
         self._members[business] = {user: Member(user_id=user, role="owner", created_at=now)}
+        self._forms[business] = CaptureForm(
+            public_key=new_form_key(), heading=DEFAULT_HEADING, enabled=False, key_created_at=now
+        )
         return self._view(user, business)
 
     def list_for(self, user: UUID) -> list[Business]:
@@ -117,6 +128,7 @@ class InMemoryBusinessStore:
         if not self._members[business]:  # unreachable while an owner is required; kept for safety
             del self._members[business]
             del self._businesses[business]
+            del self._forms[business]
 
     def _require_owner(self, user: UUID, business: UUID) -> None:
         if self._role(user, business) != "owner":
@@ -174,6 +186,35 @@ class InMemoryBusinessStore:
         del self._invites[entry.invite.id]
         return self._view(user, entry.business)
 
+    def get_form(self, user: UUID, business: UUID) -> CaptureForm:
+        self._role(user, business)
+        return self._forms[business]
+
+    def update_form(
+        self, user: UUID, business: UUID, heading: str | None, enabled: bool | None
+    ) -> CaptureForm:
+        self._require_owner(user, business)
+        changes = {"heading": heading, "enabled": enabled}
+        updated = self._forms[business].model_copy(
+            update={key: value for key, value in changes.items() if value is not None}
+        )
+        self._forms[business] = updated
+        return updated
+
+    def rotate_form_key(self, user: UUID, business: UUID) -> CaptureForm:
+        self._require_owner(user, business)
+        rotated = self._forms[business].model_copy(
+            update={"public_key": new_form_key(), "key_created_at": datetime.now(UTC)}
+        )
+        self._forms[business] = rotated
+        return rotated
+
+    def public_form(self, key: str) -> PublicForm:
+        for business, form in self._forms.items():
+            if form.public_key == key and form.enabled:
+                return PublicForm(business_name=self._businesses[business][0], heading=form.heading)
+        raise FormUnavailable
+
 
 class PostgresBusinessStore:
     """Runs every query as the signed-in user, so row-level security is the tenant boundary.
@@ -187,8 +228,8 @@ class PostgresBusinessStore:
         self._url = database_url
 
     @contextmanager
-    def _as_user(
-        self, user: UUID, email: str | None = None
+    def _session(
+        self, role: LiteralString, claims: dict[str, str | None]
     ) -> Iterator[psycopg.Connection[dict[str, Any]]]:
         try:
             connection = psycopg.connect(self._url, row_factory=dict_row, connect_timeout=5)
@@ -198,13 +239,18 @@ class PostgresBusinessStore:
             with connection.transaction():
                 connection.execute(
                     "select set_config('request.jwt.claims', %s, true)",
-                    [json.dumps({"sub": str(user), "role": "authenticated", "email": email})],
+                    [json.dumps({**claims, "role": role})],
                 )
-                connection.execute("set local role authenticated")
+                connection.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
                 try:
                     yield connection
                 except psycopg.OperationalError as exc:
                     raise StoreUnavailable from exc
+
+    def _as_user(
+        self, user: UUID, email: str | None = None
+    ) -> AbstractContextManager[psycopg.Connection[dict[str, Any]]]:
+        return self._session("authenticated", {"sub": str(user), "email": email})
 
     @staticmethod
     def _role(db: psycopg.Connection[dict[str, Any]], user: UUID, business: UUID) -> Role:
@@ -367,3 +413,50 @@ class PostgresBusinessStore:
                 raise Forbidden from exc
             assert row is not None
             return self._business(db, user, row["id"])
+
+    @staticmethod
+    def _form(db: psycopg.Connection[dict[str, Any]], business: UUID) -> CaptureForm:
+        row = db.execute(
+            """select public_key, heading, enabled, key_created_at from public.capture_forms
+               where business_id = %s""",
+            [business],
+        ).fetchone()
+        if row is None:
+            raise NotFound
+        return CaptureForm(**row)
+
+    def get_form(self, user: UUID, business: UUID) -> CaptureForm:
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            return self._form(db, business)
+
+    def update_form(
+        self, user: UUID, business: UUID, heading: str | None, enabled: bool | None
+    ) -> CaptureForm:
+        with self._as_user(user) as db:
+            self._require_owner(db, user, business)
+            db.execute(
+                """update public.capture_forms
+                   set heading = coalesce(%s, heading), enabled = coalesce(%s, enabled)
+                   where business_id = %s""",
+                [heading, enabled, business],
+            )
+            return self._form(db, business)
+
+    def rotate_form_key(self, user: UUID, business: UUID) -> CaptureForm:
+        with self._as_user(user) as db:
+            self._require_owner(db, user, business)
+            try:
+                db.execute("select public.rotate_form_key(%s)", [business])
+            except errors.InsufficientPrivilege as exc:  # ownership lost since the check
+                raise Forbidden from exc
+            return self._form(db, business)
+
+    def public_form(self, key: str) -> PublicForm:
+        with self._session("anon", {}) as db:
+            row = db.execute(
+                "select business_name, heading from public.public_form(%s)", [key]
+            ).fetchone()
+            if row is None:
+                raise FormUnavailable
+            return PublicForm(**row)

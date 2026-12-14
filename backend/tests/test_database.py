@@ -337,3 +337,75 @@ def test_anonymous_cannot_accept_invites(db: Db) -> None:
     with pytest.raises(errors.InsufficientPrivilege):
         with acting_as(db, None, "anon"):
             db.execute("select public.accept_invite('anything')")
+
+
+def test_forms_are_visible_to_members_of_that_business_only(db: Db) -> None:
+    ours, theirs = make_tenant(db, "Ours"), make_tenant(db, "Theirs")
+    for user in (ours.owner, ours.member):
+        with acting_as(db, user):
+            rows = db.execute("select business_id from public.capture_forms").fetchall()
+        assert rows == [(ours.business,)]
+    with acting_as(db, theirs.owner):
+        changed = db.execute(
+            "update public.capture_forms set enabled = true where business_id = %s",
+            [ours.business],
+        )
+        assert changed.rowcount == 0
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "update public.capture_forms set public_key = 'lf_' || repeat('0', 32)",
+        "update public.capture_forms set business_id = gen_random_uuid()",
+        "insert into public.capture_forms (business_id) values (gen_random_uuid())",
+        "delete from public.capture_forms",
+    ],
+)
+def test_even_owners_cannot_choose_keys_or_replace_forms(db: Db, statement: str) -> None:
+    tenant = make_tenant(db, "Acme")
+    with pytest.raises(errors.InsufficientPrivilege):
+        with acting_as(db, tenant.owner):
+            db.execute(statement.encode())
+
+
+@pytest.mark.parametrize("who", ["member", "outsider"])
+def test_only_owners_can_call_key_rotation_directly(db: Db, who: str) -> None:
+    tenant = make_tenant(db, "Acme")
+    user = tenant.member if who == "member" else new_user(db)
+    with pytest.raises(errors.InsufficientPrivilege):
+        with acting_as(db, user):
+            db.execute("select public.rotate_form_key(%s)", [tenant.business])
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "select * from public.capture_forms",
+        "select public.rotate_form_key(gen_random_uuid())",
+    ],
+)
+def test_anonymous_cannot_read_forms_or_rotate(db: Db, query: str) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, "anon"):
+        db.execute(query.encode())
+
+
+def test_migration_gives_existing_businesses_a_form(database_url: str) -> None:
+    """Replays the migrations with a business created before the forms one."""
+    from psycopg.conninfo import make_conninfo
+
+    name = f"leadflow_backfill_{uuid4().hex}"
+    scripts = sorted((ROOT / "supabase" / "migrations").glob("*.sql"))
+    forms = next(i for i, s in enumerate(scripts) if s.name.endswith("_capture_forms.sql"))
+    with psycopg.connect(database_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("create database {}").format(sql.Identifier(name)))
+    try:
+        with psycopg.connect(make_conninfo(database_url, dbname=name)) as old:
+            for script in [SHIM, *scripts[:forms]]:
+                old.execute(script.read_bytes())
+            old.execute("insert into public.businesses (name) values ('Old shop')")
+            old.execute(scripts[forms].read_bytes())
+            assert scalar(old, "select count(*) from public.capture_forms") == 1
+    finally:
+        with psycopg.connect(database_url, autocommit=True) as admin:
+            admin.execute(sql.SQL("drop database {} with (force)").format(sql.Identifier(name)))

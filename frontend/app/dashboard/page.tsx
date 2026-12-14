@@ -41,6 +41,11 @@ export default async function DashboardPage() {
                   >
                     <span className="min-w-0 break-words font-medium">{business.name}</span>
                     <span className="flex items-center gap-2">
+                      <Button asChild variant="ghost" size="sm">
+                        <Link href={`/forms/${business.id}`}>
+                          Form<span className="sr-only"> for {business.name}</span>
+                        </Link>
+                      </Button>
                       {business.role === "owner" && (
                         <Button asChild variant="ghost" size="sm">
                           <Link href={`/team/${business.id}`}>

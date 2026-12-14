@@ -23,7 +23,7 @@ export interface ApiOptions {
 }
 
 interface RequestInput {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   token?: string;
   body?: unknown;
   timeoutMs: number;
@@ -146,6 +146,11 @@ export function isUuid(value: unknown): value is string {
   );
 }
 
+function businessPath(businessId: string): string {
+  if (!isUuid(businessId)) throw new ApiError("not_found", "Not found.", 404);
+  return `/businesses/${businessId}`;
+}
+
 function invitePath(businessId: string, inviteId?: string): string {
   if (!isUuid(businessId) || (inviteId !== undefined && !isUuid(inviteId))) {
     throw new ApiError("not_found", "Not found.", 404);
@@ -197,4 +202,58 @@ export async function acceptInvite(
 ): Promise<Business> {
   const input = { method: "POST" as const, token, body: { code }, timeoutMs: 10_000 };
   return parseBusiness(await requestJson("/invites/accept", input, options));
+}
+
+export async function getBusiness(
+  token: string,
+  businessId: string,
+  options: ApiOptions = {},
+): Promise<Business> {
+  const input = { token, timeoutMs: 5000 };
+  return parseBusiness(await requestJson(businessPath(businessId), input, options));
+}
+
+export interface CaptureForm {
+  /** Identifies the public form. It is not a secret, and it grants no access to leads. */
+  publicKey: string;
+  heading: string;
+  enabled: boolean;
+}
+
+function parseForm(value: unknown): CaptureForm {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const { public_key: publicKey, heading, enabled } = raw;
+  if (typeof publicKey !== "string" || typeof heading !== "string" || typeof enabled !== "boolean") {
+    throw new ApiError("invalid_response", "The API sent an unexpected response.");
+  }
+  return { publicKey, heading, enabled };
+}
+
+export async function getCaptureForm(
+  token: string,
+  businessId: string,
+  options: ApiOptions = {},
+): Promise<CaptureForm> {
+  const input = { token, timeoutMs: 5000 };
+  return parseForm(await requestJson(`${businessPath(businessId)}/form`, input, options));
+}
+
+export async function updateCaptureForm(
+  token: string,
+  businessId: string,
+  changes: { heading?: string; enabled?: boolean },
+  options: ApiOptions = {},
+): Promise<CaptureForm> {
+  const input = { method: "PATCH" as const, token, body: changes, timeoutMs: 10_000 };
+  return parseForm(await requestJson(`${businessPath(businessId)}/form`, input, options));
+}
+
+export async function rotateFormKey(
+  token: string,
+  businessId: string,
+  options: ApiOptions = {},
+): Promise<CaptureForm> {
+  const input = { method: "POST" as const, token, timeoutMs: 10_000 };
+  const path = `${businessPath(businessId)}/form/rotate-key`;
+  return parseForm(await requestJson(path, input, options));
 }
