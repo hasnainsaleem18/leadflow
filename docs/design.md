@@ -132,3 +132,23 @@ and `POST /invites/accept` (any signed-in user).
 - **Known limits**: no rate limit on creating or accepting invites yet (guessing a code is not
   practical). An unused invite for someone who is already a member stays open until it expires or is
   revoked, so revoke it if you remove that person.
+
+## Capture forms (Day 8)
+Routes: `GET/PATCH /businesses/{id}/form`, `POST /businesses/{id}/form/rotate-key` and, with no
+sign-in, `GET /public/forms/{key}`.
+
+- **One form per business**, made by a database trigger (and backfilled for existing businesses), so
+  there is no "not set up" state. It starts **switched off**: public intake is opt-in.
+- **The key is public, not a secret.** It will be visible in web pages, so it is stored as is and
+  only ever identifies a form. It grants no access to leads. It has 122 random bits, so keys cannot
+  practically be guessed.
+- **Nobody chooses a key.** Signed-in users have no write access to the column; owners rotate through
+  `rotate_form_key()`, which checks ownership and takes a fresh value from the column default.
+  Rotation is immediate, with no grace period, because the reason to rotate is usually abuse.
+- **Visitors get one database function**, `public_form()`, run as `anon`. It returns the business
+  name and heading only. Unknown, rotated, switched-off and malformed keys all give the same 404,
+  and responses are `no-store`.
+- **Roles**: members read, owners change. Not a member means 404, as elsewhere.
+- **Known limits**: no rate limit on the public lookup yet (Day 10), and no visitor page (Day 12).
+  CORS still allows only the web app's origin, which embedding will need to revisit (Day 13).
+

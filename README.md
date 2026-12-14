@@ -2,8 +2,8 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. You can sign up, create your business and invite people to it.
-There are no lead features to use yet.
+**Status:** early development. You can sign up, create your business, invite people to it and set up
+its capture form. Visitors cannot submit leads yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -19,13 +19,16 @@ There are no lead features to use yet.
 - Team invites: an owner creates a one-time code for an email address (API and web). Nothing is
   emailed; you pass the code on. Accepting needs the code and a sign-in with that address. Codes
   expire after 7 days and can be revoked
+- Capture form per business (API and web): owners set the heading, switch it on or off and rotate its
+  public key; members can see it. `GET /public/forms/{key}` returns only the business name and
+  heading. There is no visitor page or lead submission yet
 - Database schema for businesses, memberships, invites and leads, with row-level security keeping each
   business's data separate
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- A lead capture form and API
+- A public lead capture API and a hosted, embeddable form page
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -64,6 +67,15 @@ settings above, and run both servers. Then open http://localhost:3000/sign-up.
 To try an invite, press **Invite** next to your business on the dashboard and enter a second email
 address. Sign up with that address in another browser, open http://localhost:3000/invite and paste
 the code. Leave email confirmation switched on in Supabase, so people can only use addresses they own.
+
+To try the capture form, press **Form** next to your business, switch the form on and save. Then,
+with your own key in place of `<key>`:
+
+```bash
+curl http://localhost:8000/public/forms/<key>
+```
+
+It answers with the business name and heading. After you create a new key, the old one answers 404.
 
 ## Database
 The schema is in `supabase/migrations/`. The business routes use it through `LEADFLOW_DATABASE_URL`. To use it in your own Supabase

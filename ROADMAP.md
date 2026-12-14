@@ -14,7 +14,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 
 ## Week 2: lead capture
 
-- [ ] Day 8 (15 Dec 2026): Capture forms: per-business public form with a rotatable public key
+- [x] Day 8 (15 Dec 2026): Capture forms: per-business public form with a rotatable public key
 - [ ] Day 9 (16 Dec 2026): Public lead capture API with strict validation
 - [ ] Day 10 (17 Dec 2026): Spam protection: rate limit, honeypot field, body size limit
 - [ ] Day 11 (18 Dec 2026): Duplicate detection and consent recording
