@@ -32,6 +32,7 @@ from app.forms import (
     DEFAULT_HEADING,
     CaptureForm,
     FormUnavailable,
+    NewLead,
     PublicForm,
     new_form_key,
 )
@@ -53,6 +54,7 @@ class InMemoryBusinessStore:
         self._members: dict[UUID, dict[UUID, Member]] = {}
         self._invites: dict[UUID, _OpenInvite] = {}  # open invites only
         self._forms: dict[UUID, CaptureForm] = {}
+        self.leads: dict[UUID, list[dict[str, Any]]] = {}  # test inspection only
 
     def add_member(self, business: UUID, user: UUID, role: Role = "member") -> None:
         """Seed helper for tests that need a member without going through an invite."""
@@ -213,6 +215,15 @@ class InMemoryBusinessStore:
         for business, form in self._forms.items():
             if form.public_key == key and form.enabled:
                 return PublicForm(business_name=self._businesses[business][0], heading=form.heading)
+        raise FormUnavailable
+
+    def submit_lead(self, key: str, lead: NewLead) -> None:
+        for business, form in self._forms.items():
+            if form.public_key == key and form.enabled:
+                self.leads.setdefault(business, []).append(
+                    {**lead.model_dump(), "source": "form", "created_at": datetime.now(UTC)}
+                )
+                return
         raise FormUnavailable
 
 
@@ -460,3 +471,12 @@ class PostgresBusinessStore:
             if row is None:
                 raise FormUnavailable
             return PublicForm(**row)
+
+    def submit_lead(self, key: str, lead: NewLead) -> None:
+        with self._session("anon", {}) as db:
+            row = db.execute(
+                "select public.submit_lead(%s, %s, %s, %s, %s, %s) as stored",
+                [key, lead.name, lead.email, lead.phone, lead.company, lead.message],
+            ).fetchone()
+            if row is None or not row["stored"]:
+                raise FormUnavailable
