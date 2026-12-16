@@ -70,6 +70,65 @@ class PublicForm(BaseModel):
     heading: str
 
 
+_NO_CONTROLS = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"  # newlines and tabs are allowed
+_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+_PHONE = r"^\+?[0-9][0-9 ()./-]{1,38}[0-9]$"
+
+# Text arrives from the public internet, so every field is bounded and stripped of control
+# characters. Single-line fields reject newlines too (they would corrupt CSV export and logs).
+Name = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f-\x9f]*$"
+    ),
+]
+Email = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=254, pattern=_EMAIL, to_lower=True),
+]
+Phone = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, pattern=_PHONE)]
+Company = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=200, pattern=r"^[^\x00-\x1f\x7f-\x9f]*$"),
+]
+Message = Annotated[
+    str, StringConstraints(strip_whitespace=True, max_length=5000, pattern=_NO_CONTROLS)
+]
+
+
+class NewLead(BaseModel):
+    """What a visitor may submit. Unknown fields are refused, never silently dropped, so a
+    visitor cannot try to set ids, the business, the source or a score."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    name: Name
+    email: Email | None = None
+    phone: Phone | None = None
+    company: Company | None = None
+    message: Message | None = None
+
+    @model_validator(mode="after")
+    def need_a_way_to_reach_them(self) -> Self:
+        if self.email is None and self.phone is None:
+            raise ValueError("give an email address or a phone number")
+        return self
+
+    @model_validator(mode="after")
+    def blank_means_missing(self) -> Self:
+        # A form that posts "" for an untouched field is the same as leaving it out.
+        for field in ("company", "message"):
+            if getattr(self, field) == "":
+                setattr(self, field, None)
+        return self
+
+
+class LeadReceipt(BaseModel):
+    """The visitor learns only that it worked. No lead id, so nothing can be looked up later."""
+
+    received: bool = True
+
+
 class FormStore(Protocol):
     def get_form(self, user: UUID, business: UUID) -> CaptureForm: ...
     def update_form(
@@ -77,6 +136,7 @@ class FormStore(Protocol):
     ) -> CaptureForm: ...
     def rotate_form_key(self, user: UUID, business: UUID) -> CaptureForm: ...
     def public_form(self, key: str) -> PublicForm: ...
+    def submit_lead(self, key: str, lead: NewLead) -> None: ...
 
 
 def get_form_store(request: Request) -> FormStore:
@@ -119,6 +179,16 @@ def public_form(public_key: str, store: Store, response: Response) -> PublicForm
     if not _KEY_PATTERN.fullmatch(public_key):
         raise FormUnavailable
     return store.public_form(public_key)
+
+
+@public_router.post("/{public_key}/leads", status_code=201)
+def submit_lead(public_key: str, lead: NewLead, store: Store, response: Response) -> LeadReceipt:
+    """Anyone holding a current key of a switched-on form may add a lead to that business."""
+    response.headers["Cache-Control"] = "no-store"
+    if not _KEY_PATTERN.fullmatch(public_key):
+        raise FormUnavailable
+    store.submit_lead(public_key, lead)
+    return LeadReceipt()
 
 
 def install_form_errors(app: FastAPI) -> None:

@@ -25,10 +25,12 @@ class Api:
         store: BusinessStore,
         register: Callable[[UUID], None],
         add: Callable[[UUID, UUID, str], None],
+        leads: Callable[[UUID], list[dict[str, Any]]],
     ) -> None:
         self.client = TestClient(create_app(settings(), business_store=store))
         self._register = register
         self._add = add
+        self.leads = leads  # leads stored for a business, read without row-level security
 
     def user(self) -> UUID:
         user = uuid4()
@@ -58,6 +60,7 @@ def api(request: pytest.FixtureRequest) -> Api:
             memory,
             lambda u: None,
             lambda b, u, r: memory.add_member(b, u, r),  # type: ignore[arg-type]
+            lambda b: memory.leads.get(b, []),
         )
     import psycopg
 
@@ -74,7 +77,15 @@ def api(request: pytest.FixtureRequest) -> Api:
                 [business, user, role],
             )
 
-    return Api(PostgresBusinessStore(url), register, add)
+    def leads(business: UUID) -> list[dict[str, Any]]:
+        from psycopg.rows import dict_row
+
+        with psycopg.connect(url, row_factory=dict_row) as admin:
+            return admin.execute(
+                "select * from public.leads where business_id = %s order by created_at", [business]
+            ).fetchall()
+
+    return Api(PostgresBusinessStore(url), register, add, leads)
 
 
 def test_routes_need_sign_in(api: Api) -> None:
