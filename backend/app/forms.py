@@ -11,7 +11,7 @@ from typing import Annotated, Protocol, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, StrictBool, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 from app.auth import CurrentUser
 from app.errors import error_response
@@ -109,6 +109,12 @@ class NewLead(BaseModel):
     phone: Phone | None = None
     company: Company | None = None
     message: Message | None = None
+    # Honeypot. The form hides this field from people, so only a bot fills it in. Never stored.
+    website: str | None = Field(default=None, exclude=True, repr=False)
+
+    @property
+    def looks_automated(self) -> bool:
+        return bool(self.website and self.website.strip())
 
     @model_validator(mode="after")
     def need_a_way_to_reach_them(self) -> Self:
@@ -189,7 +195,11 @@ def submit_lead(public_key: str, lead: NewLead, store: Store, response: Response
     response.headers["Cache-Control"] = "no-store"
     if not _KEY_PATTERN.fullmatch(public_key):
         raise FormUnavailable
-    store.submit_lead(public_key, lead)
+    if lead.looks_automated:
+        # Answer exactly as for a real lead, including the 404 for a dead key, but store nothing.
+        store.public_form(public_key)
+    else:
+        store.submit_lead(public_key, lead)
     return LeadReceipt()
 
 
