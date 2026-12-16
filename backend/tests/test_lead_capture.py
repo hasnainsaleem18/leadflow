@@ -103,6 +103,9 @@ def test_switched_off_rotated_and_unknown_keys_store_nothing(api: Api) -> None:
         {"name": "Sam", "phone": "12"},
         {"name": "Sam", "phone": "1" * 50},
         {"name": "Sam", "phone": "+1; drop table leads"},
+        {"name": "Sam", "phone": "+" + "1" * 40},  # 41 characters; the column holds 40
+        {"name": "Sam", "email": "sa\x00m@example.com"},
+        {"name": "Sam", "email": "sam@exa\x07mple.com"},
         {"name": "Sam", "email": "sam@example.com", "company": "x" * 201},
         {"name": "Sam", "email": "sam@example.com", "company": "a\tb"},
         {"name": "Sam", "email": "sam@example.com", "message": "x" * 5001},

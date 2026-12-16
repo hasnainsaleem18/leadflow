@@ -71,7 +71,7 @@ class PublicForm(BaseModel):
 
 
 _NO_CONTROLS = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"  # newlines and tabs are allowed
-_EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+_EMAIL = r"^[^@\s\x00-\x1f\x7f-\x9f]+@[^@\s\x00-\x1f\x7f-\x9f]+\.[^@\s\x00-\x1f\x7f-\x9f]+$"
 _PHONE = r"^\+?[0-9][0-9 ()./-]{1,38}[0-9]$"
 
 # Text arrives from the public internet, so every field is bounded and stripped of control
@@ -86,7 +86,9 @@ Email = Annotated[
     str,
     StringConstraints(strip_whitespace=True, max_length=254, pattern=_EMAIL, to_lower=True),
 ]
-Phone = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, pattern=_PHONE)]
+Phone = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=3, max_length=40, pattern=_PHONE)
+]
 Company = Annotated[
     str,
     StringConstraints(strip_whitespace=True, max_length=200, pattern=r"^[^\x00-\x1f\x7f-\x9f]*$"),
