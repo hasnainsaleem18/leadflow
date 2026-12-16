@@ -176,3 +176,26 @@ Route: `POST /public/forms/{key}/leads`, no sign-in. Answers `201 {"received": t
 - **Known limits**: no rate limit, honeypot or body-size cap yet (Day 10), so the endpoint can be
   flooded; no duplicate detection or consent record (Day 11); CORS still allows only the web app's
   origin (Day 13).
+
+## Spam protection (Day 10)
+- **One ASGI middleware, before routing.** The size cap and rate limits run before FastAPI parses
+  anything, so oversized bodies are never buffered in full and invalid submissions still count
+  against the limit. The cap applies to every route and counts bytes, so leaving out
+  `Content-Length` does not avoid it.
+- **Two sliding windows per client address**: all `/public` requests (120 a minute) and lead
+  submissions (10 per 10 minutes, across all form keys). IPv6 is counted per /64. There is
+  deliberately no per-form limit, which would let one attacker switch off a business's form.
+- **The address is the connection's peer.** `X-Forwarded-For` is not read by the app; behind a
+  proxy, uvicorn's `--forwarded-allow-ips` decides whether to trust it.
+- **Honeypot**: a non-blank `website` field gets the same 201 as a real lead and stores nothing.
+  A dead key still answers 404. The hosted form (Day 12) must render the field hidden from people
+  and from assistive technology.
+- **No way around the API.** Functions granted to `anon` are callable through Supabase's REST API
+  with the public anon key, so `submit_lead()` is granted to a `leadflow_intake` role instead, which
+  only the API's database connection assumes. The migration grants that role to the user applying
+  it; if the API connects as a different user, grant it to that user too. `public_form()` stays on
+  `anon`: it is read-only and returns only what the form page shows.
+- **Known limits**: counters are in memory, so they reset on restart and each worker process counts
+  separately; move them to a shared store before running more than one instance. Bots that rotate
+  addresses or skip hidden fields will get through, and there is no CAPTCHA. Slow uploads are left
+  to the proxy's timeouts.
