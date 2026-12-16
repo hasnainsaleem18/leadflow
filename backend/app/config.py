@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import PositiveInt, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     # Postgres connection string for the API's own queries (the Supabase pooler URL works).
     # Queries run as the signed-in user so row-level security applies. Unset: 503 on data routes.
     database_url: SecretStr | None = None
+
+    # Abuse protection. Limits are per client address and per API process.
+    max_body_bytes: PositiveInt = 65_536
+    public_requests_per_minute: PositiveInt = 120
+    public_submissions_per_10_minutes: PositiveInt = 10
 
     @field_validator("cors_origins")
     @classmethod
