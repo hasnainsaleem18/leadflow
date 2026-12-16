@@ -417,32 +417,34 @@ def _live_key(db: Db, tenant: Tenant) -> str:
         return str(scalar(db, "select public_key from public.capture_forms"))
 
 
-def test_anonymous_can_submit_but_not_read_leads(db: Db, acme: Tenant) -> None:
+def test_intake_role_can_submit_but_not_read_leads(db: Db, acme: Tenant) -> None:
     key = _live_key(db, acme)
-    with acting_as(db, None, "anon"):
+    with acting_as(db, None, "leadflow_intake"):
         stored = scalar(
             db, "select public.submit_lead(%s, 'Sam', 'sam@example.com', null, null, null)", key
         )
     assert stored is True
     assert scalar(db, "select source from public.leads where name = 'Sam'") == "form"
-    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, "anon"):
-        db.execute("select * from public.leads")
-    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, "anon"):
-        db.execute(
-            "insert into public.leads (business_id, name, email) values (%s, 'X', 'x@example.com')",
-            [acme.business],
-        )
+    for role in ("anon", "leadflow_intake"):
+        with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, role):
+            db.execute("select * from public.leads")
+        with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, role):
+            db.execute(
+                "insert into public.leads (business_id, name, email) "
+                "values (%s, 'X', 'x@example.com')",
+                [acme.business],
+            )
 
 
 def test_submit_lead_ignores_unknown_and_switched_off_keys(db: Db, acme: Tenant) -> None:
-    with acting_as(db, None, "anon"):
+    with acting_as(db, None, "leadflow_intake"):
         wrong = scalar(
             db,
             "select public.submit_lead('lf_' || repeat('0', 32), 'S', 's@e.co', null, null, null)",
         )
     assert wrong is False
     key = scalar(db, "select public_key from public.capture_forms")  # form is still off
-    with acting_as(db, None, "anon"):
+    with acting_as(db, None, "leadflow_intake"):
         off = scalar(db, "select public.submit_lead(%s, 'S', 's@e.co', null, null, null)", key)
     assert off is False
     assert scalar(db, "select count(*) from public.leads where name = 'S'") == 0
@@ -450,7 +452,7 @@ def test_submit_lead_ignores_unknown_and_switched_off_keys(db: Db, acme: Tenant)
 
 def test_submit_lead_enforces_table_checks(db: Db, acme: Tenant) -> None:
     key = _live_key(db, acme)
-    with pytest.raises(errors.CheckViolation), acting_as(db, None, "anon"):
+    with pytest.raises(errors.CheckViolation), acting_as(db, None, "leadflow_intake"):
         db.execute("select public.submit_lead(%s, 'No contact', null, null, null, null)", [key])
 
 
@@ -459,4 +461,13 @@ def test_signed_in_users_cannot_call_submit_lead(db: Db, acme: Tenant) -> None:
     with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
         db.execute(
             "select public.submit_lead(%s, 'Sam', 'sam@example.com', null, null, null)", [key]
+        )
+
+
+def test_anonymous_cannot_call_submit_lead_directly(db: Db, acme: Tenant) -> None:
+    """Otherwise the public anon key would bypass the API's rate limit and honeypot."""
+    key = _live_key(db, acme)
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, "anon"):
+        db.execute(
+            "select public.submit_lead(%s, 'Bot', 'bot@example.com', null, null, null)", [key]
         )

@@ -473,7 +473,7 @@ class PostgresBusinessStore:
             return PublicForm(**row)
 
     def submit_lead(self, key: str, lead: NewLead) -> None:
-        with self._session("anon", {}) as db:
+        with self._session("leadflow_intake", {}) as db:
             row = db.execute(
                 "select public.submit_lead(%s, %s, %s, %s, %s, %s) as stored",
                 [key, lead.name, lead.email, lead.phone, lead.company, lead.message],

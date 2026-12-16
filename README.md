@@ -23,13 +23,15 @@ capture form and receive leads through the public API. There is no visitor page 
   public key; members can see it. `GET /public/forms/{key}` returns only the business name and
   heading. `POST /public/forms/{key}/leads` accepts a lead from a visitor (see below). There is no
   visitor page and no screen for viewing leads yet
+- Spam protection on the public API: per-address rate limits (429 with `Retry-After`), a honeypot
+  field and a 64 KiB cap on request bodies (413)
 - Database schema for businesses, memberships, invites and leads, with row-level security keeping each
   business's data separate
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Spam protection for the public API (Day 10), then a hosted, embeddable form page
+- Duplicate detection and consent recording for leads, then a hosted, embeddable form page
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -89,6 +91,12 @@ curl -X POST http://localhost:8000/public/forms/<key>/leads \
 It answers `201 {"received": true}`. Fields: `name` (required), `email`, `phone`, `company`, `message`;
 at least one of email or phone is needed. Unknown fields are refused. There is no screen for viewing
 leads yet; check with `select * from leads` in your database.
+
+`website` is a honeypot: send `"website": "anything"` and you still get a 201, but no lead is stored.
+One address can submit 10 times in 10 minutes and make 120 public requests a minute, after which it
+gets a 429; the limits are settings in `backend/.env.example`. If you run the API behind a proxy,
+start uvicorn with `--proxy-headers --forwarded-allow-ips <proxy address>`, or every visitor will
+share the proxy's limit.
 
 ## Database
 The schema is in `supabase/migrations/`. The business routes use it through `LEADFLOW_DATABASE_URL`. To use it in your own Supabase

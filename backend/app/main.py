@@ -13,6 +13,7 @@ from app.config import Settings
 from app.errors import install_error_handling
 from app.forms import install_form_errors, public_router
 from app.forms import router as forms_router
+from app.protection import Limit, ProtectionMiddleware, RateLimiter
 from app.stores import PostgresBusinessStore
 
 
@@ -36,6 +37,13 @@ def create_app(
     if business_store is None and settings.database_url:
         business_store = PostgresBusinessStore(settings.database_url.get_secret_value())
     app.state.business_store = business_store
+    # Added before error handling, so it runs inside it and its refusals get a request ID.
+    app.add_middleware(
+        ProtectionMiddleware,
+        max_body_bytes=settings.max_body_bytes,
+        requests=RateLimiter(Limit(settings.public_requests_per_minute, 60)),
+        submissions=RateLimiter(Limit(settings.public_submissions_per_10_minutes, 600)),
+    )
     install_error_handling(app)
     install_business_errors(app)
     install_form_errors(app)
@@ -49,7 +57,7 @@ def create_app(
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
 
     @app.get("/health", tags=["system"])

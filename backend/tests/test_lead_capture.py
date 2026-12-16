@@ -114,7 +114,8 @@ def test_switched_off_rotated_and_unknown_keys_store_nothing(api: Api) -> None:
         {"name": "Sam", "email": "sam@example.com", "business_id": str(uuid4())},
         {"name": "Sam", "email": "sam@example.com", "id": str(uuid4())},
         {"name": "Sam", "email": "sam@example.com", "score": 100},
-        {"name": "Sam", "email": "sam@example.com", "website": "spam"},
+        {"name": "Sam", "email": "sam@example.com", "stage": "won"},
+        {"name": "Sam", "email": "sam@example.com", "website": 1},
     ],
 )
 def test_bad_submissions_are_rejected_and_store_nothing(api: Api, body: dict[str, Any]) -> None:
@@ -174,3 +175,28 @@ def test_unconfigured_database_gives_503() -> None:
     client = TestClient(create_app(settings()))
     response = client.post(f"/public/forms/lf_{uuid4().hex}/leads", json=GOOD)
     assert response.status_code == 503
+
+
+def test_filled_honeypot_looks_successful_but_stores_nothing(api: Api) -> None:
+    _, business, key = live(api)
+    real = submit(api, key)
+    bot = submit(api, key, {**GOOD, "website": "https://spam.example"})
+    assert (bot.status_code, bot.json()) == (real.status_code, real.json())
+    assert bot.headers["Cache-Control"] == "no-store"
+    assert len(api.leads(business)) == 1
+
+
+@pytest.mark.parametrize("value", ["", "   ", None])
+def test_empty_honeypot_is_a_normal_submission(api: Api, value: str | None) -> None:
+    _, business, key = live(api)
+    assert submit(api, key, {**GOOD, "website": value}).status_code == 201
+    (lead,) = api.leads(business)
+    assert "website" not in lead
+
+
+def test_honeypot_does_not_make_a_dead_key_look_alive(api: Api) -> None:
+    owner, business, key = live(api)
+    api.call(owner, "PATCH", path(business), json={"enabled": False})
+    trap = {**GOOD, "website": "spam"}
+    assert submit(api, key, trap).status_code == 404
+    assert submit(api, f"lf_{uuid4().hex}", trap).status_code == 404
