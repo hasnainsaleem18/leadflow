@@ -152,3 +152,27 @@ sign-in, `GET /public/forms/{key}`.
 - **Known limits**: no rate limit on the public lookup yet (Day 10), and no visitor page (Day 12).
   CORS still allows only the web app's origin, which embedding will need to revisit (Day 13).
 
+## Public lead capture (Day 9)
+Route: `POST /public/forms/{key}/leads`, no sign-in. Answers `201 {"received": true}`.
+
+- **One database function is the only door.** `submit_lead()` runs as `anon` with
+  `security definer`. Anonymous clients still have no grants on `leads`, so a visitor can add one
+  lead to the business that owns the key and cannot read, change or list anything. It sets
+  `source = 'form'` itself.
+- **The business comes from the key, never from the request.** The body is `extra = forbid`:
+  `business_id`, `id`, `source`, `score` and anything else unknown give a 422 instead of being
+  ignored, so a client cannot believe it set them.
+- **Unavailable looks the same everywhere.** Unknown, rotated, switched-off and malformed keys all
+  return the form 404 and store nothing. A malformed key is rejected before the store is touched.
+- **Strict validation at the edge.** Types are strict (no `5` for a name), text is trimmed and
+  length-bounded to match the table checks, control characters are refused (newlines allowed only
+  in `message`), emails are lower-cased, phones must look like phone numbers, and at least one of
+  email or phone is required. Table checks in Postgres repeat the rules as a last defence.
+- **Error responses never echo submitted values**, so personal data does not end up in logs or
+  browser consoles.
+- **Text is stored as plain text.** Escaping is the job of whatever renders it; React escapes by
+  default, and CSV export (Day 27) must neutralise formulas.
+- **Responses are `no-store` and carry no lead id**, so a visitor cannot probe for or revisit a lead.
+- **Known limits**: no rate limit, honeypot or body-size cap yet (Day 10), so the endpoint can be
+  flooded; no duplicate detection or consent record (Day 11); CORS still allows only the web app's
+  origin (Day 13).

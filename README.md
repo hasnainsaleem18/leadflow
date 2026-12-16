@@ -2,8 +2,8 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. You can sign up, create your business, invite people to it and set up
-its capture form. Visitors cannot submit leads yet.
+**Status:** early development. You can sign up, create your business, invite people to it, set up its
+capture form and receive leads through the public API. There is no visitor page or lead list yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -21,14 +21,15 @@ its capture form. Visitors cannot submit leads yet.
   expire after 7 days and can be revoked
 - Capture form per business (API and web): owners set the heading, switch it on or off and rotate its
   public key; members can see it. `GET /public/forms/{key}` returns only the business name and
-  heading. There is no visitor page or lead submission yet
+  heading. `POST /public/forms/{key}/leads` accepts a lead from a visitor (see below). There is no
+  visitor page and no screen for viewing leads yet
 - Database schema for businesses, memberships, invites and leads, with row-level security keeping each
   business's data separate
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- A public lead capture API and a hosted, embeddable form page
+- Spam protection for the public API (Day 10), then a hosted, embeddable form page
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -76,6 +77,18 @@ curl http://localhost:8000/public/forms/<key>
 ```
 
 It answers with the business name and heading. After you create a new key, the old one answers 404.
+
+To submit a lead as a visitor (no sign-in):
+
+```bash
+curl -X POST http://localhost:8000/public/forms/<key>/leads \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "Sam Rivera", "email": "sam@example.com", "message": "Need a quote"}'
+```
+
+It answers `201 {"received": true}`. Fields: `name` (required), `email`, `phone`, `company`, `message`;
+at least one of email or phone is needed. Unknown fields are refused. There is no screen for viewing
+leads yet; check with `select * from leads` in your database.
 
 ## Database
 The schema is in `supabase/migrations/`. The business routes use it through `LEADFLOW_DATABASE_URL`. To use it in your own Supabase
