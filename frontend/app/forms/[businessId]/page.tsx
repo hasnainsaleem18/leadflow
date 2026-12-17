@@ -58,6 +58,7 @@ export default async function CaptureFormPage({
                     action={saveFormAction.bind(null, businessId)}
                     heading={view.form.heading}
                     enabled={view.form.enabled}
+                    consentText={view.form.consentText}
                   />
                   <RotateKeyForm
                     action={rotateKeyAction.bind(null, businessId)}
@@ -66,7 +67,11 @@ export default async function CaptureFormPage({
               ) : (
                 <p className="break-words text-sm">
                   Heading: {view.form.heading}. The form is switched{" "}
-                  {view.form.enabled ? "on" : "off"}. Only an owner can change it.
+                  {view.form.enabled ? "on" : "off"}.{" "}
+                  {view.form.consentText
+                    ? `Visitors must agree to: ${view.form.consentText}`
+                    : "Visitors are not asked for consent."}{" "}
+                  Only an owner can change it.
                 </p>
               )}
             </>

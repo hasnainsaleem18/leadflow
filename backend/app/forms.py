@@ -30,6 +30,17 @@ Heading = Annotated[
 ]
 
 
+ConsentText = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=1000,
+        pattern=r"^[^\x00-\x1f\x7f-\x9f]*$",
+    ),
+]
+
+
 def new_form_key() -> str:
     """Same shape as the database default: 122 random bits."""
     return f"lf_{secrets.token_hex(16)}"
@@ -39,11 +50,21 @@ class FormUnavailable(Exception):
     """The key is unknown or rotated, or its form is switched off."""
 
 
+class ConsentRequired(Exception):
+    """The form asks for consent and the visitor did not give it."""
+
+
+class ConsentChanged(Exception):
+    """The visitor agreed to wording that is no longer what the form says."""
+
+
 class CaptureForm(BaseModel):
     public_key: str
     heading: str
     enabled: bool
     key_created_at: datetime
+    consent_text: str | None = None
+    consent_version: int = 1
 
 
 class CaptureFormUpdate(BaseModel):
@@ -53,14 +74,20 @@ class CaptureFormUpdate(BaseModel):
 
     heading: Heading | None = None
     enabled: StrictBool | None = None
+    consent_text: ConsentText | None = None  # null removes the consent statement
 
     @model_validator(mode="after")
     def require_a_change(self) -> Self:
         if not self.model_fields_set:
-            raise ValueError("send heading, enabled or both")
-        if any(getattr(self, field) is None for field in self.model_fields_set):
+            raise ValueError("send heading, enabled or consent_text")
+        if any(getattr(self, field) is None for field in self.model_fields_set - {"consent_text"}):
             raise ValueError("fields cannot be null")
         return self
+
+
+class PublicConsent(BaseModel):
+    text: str
+    version: int
 
 
 class PublicForm(BaseModel):
@@ -68,6 +95,7 @@ class PublicForm(BaseModel):
 
     business_name: str
     heading: str
+    consent: PublicConsent | None = None
 
 
 _NO_CONTROLS = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"  # newlines and tabs are allowed
@@ -112,6 +140,9 @@ class NewLead(BaseModel):
     # Honeypot. The form hides this field from people, so only a bot fills it in. Never stored.
     website: str | None = Field(default=None, exclude=True, repr=False)
 
+    # The version of the form's consent statement the visitor ticked. Checked, not stored as is.
+    consent_version: int | None = Field(default=None, ge=1, le=2_147_483_647, exclude=True)
+
     @property
     def looks_automated(self) -> bool:
         return bool(self.website and self.website.strip())
@@ -140,7 +171,7 @@ class LeadReceipt(BaseModel):
 class FormStore(Protocol):
     def get_form(self, user: UUID, business: UUID) -> CaptureForm: ...
     def update_form(
-        self, user: UUID, business: UUID, heading: str | None, enabled: bool | None
+        self, user: UUID, business: UUID, changes: CaptureFormUpdate
     ) -> CaptureForm: ...
     def rotate_form_key(self, user: UUID, business: UUID) -> CaptureForm: ...
     def public_form(self, key: str) -> PublicForm: ...
@@ -170,7 +201,7 @@ def update_form(
     business_id: UUID, body: CaptureFormUpdate, user: CurrentUser, store: Store
 ) -> CaptureForm:
     """Owners only."""
-    return store.update_form(user.id, business_id, body.heading, body.enabled)
+    return store.update_form(user.id, business_id, body)
 
 
 @router.post("/rotate-key")
@@ -207,4 +238,14 @@ def install_form_errors(app: FastAPI) -> None:
     async def unavailable(request: Request, exc: Exception) -> Response:
         return error_response(request, 404, "form_not_found", "This form is not available.")
 
+    async def consent_required(request: Request, exc: Exception) -> Response:
+        message = "Please agree to the consent statement to send this form."
+        return error_response(request, 422, "consent_required", message)
+
+    async def consent_changed(request: Request, exc: Exception) -> Response:
+        message = "The consent statement has changed. Reload the form and try again."
+        return error_response(request, 409, "consent_changed", message)
+
     app.add_exception_handler(FormUnavailable, unavailable)
+    app.add_exception_handler(ConsentRequired, consent_required)
+    app.add_exception_handler(ConsentChanged, consent_changed)

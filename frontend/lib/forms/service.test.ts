@@ -6,7 +6,7 @@ import { handleRotateKey, handleSaveForm, loadCaptureForm, type FormApi } from "
 
 const BUSINESS = "7b0c1c7e-6a52-4f55-9a3f-1f2a3b4c5d6e";
 const KEY = `lf_${"a".repeat(32)}`;
-const WIRE = { public_key: KEY, heading: "Contact us", enabled: false };
+const WIRE = { public_key: KEY, heading: "Contact us", enabled: false, consent_text: null };
 
 function fake(error?: Error) {
   const calls: unknown[] = [];
@@ -15,12 +15,12 @@ function fake(error?: Error) {
     calls.push(call);
     return result;
   };
-  const form = { publicKey: KEY, heading: "Contact us", enabled: false };
+  const form = { publicKey: KEY, heading: "Contact us", enabled: false, consentText: null };
   const api: FormApi = {
     business: () =>
       run("business", { id: BUSINESS, name: "Acme", role: "owner" as const, createdAt: "x" }),
     get: () => run("get", form),
-    update: (_id, changes) => run(changes, { ...form, ...changes }),
+    update: (_id, changes) => run(changes, form),
     rotate: () => run("rotate", form),
   };
   return { api, calls };
@@ -57,10 +57,29 @@ describe("handleSaveForm", () => {
     await handleSaveForm(api, BUSINESS, data({ heading: "  Get a quote ", enabled: "on" }));
     await handleSaveForm(api, BUSINESS, data({ heading: "Hi" }));
     expect(calls).toEqual([
-      { heading: "Get a quote", enabled: true },
-      { heading: "Hi", enabled: false },
+      { heading: "Get a quote", enabled: true, consent_text: null },
+      { heading: "Hi", enabled: false, consent_text: null },
     ]);
   });
+
+  it.each([
+    ["  I agree to be contacted. ", "I agree to be contacted."],
+    ["   ", null],
+  ])("sends the consent statement %j as %j", async (consent, expected) => {
+    const { api, calls } = fake();
+    await handleSaveForm(api, BUSINESS, data({ heading: "Hi", consent }));
+    expect(calls).toEqual([{ heading: "Hi", enabled: false, consent_text: expected }]);
+  });
+
+  it.each(["x".repeat(1001), "two\nparagraphs"])(
+    "rejects a bad consent statement early and keeps it",
+    async (consent) => {
+      const { api, calls } = fake();
+      const state = await handleSaveForm(api, BUSINESS, data({ heading: "Hi", consent }));
+      expect(state).toMatchObject({ status: "error", consent });
+      expect(calls).toEqual([]);
+    },
+  );
 
   it.each(["", "   ", "x".repeat(121), "two\nlines"])("rejects %j early", async (heading) => {
     const { api, calls } = fake();
@@ -116,6 +135,7 @@ describe("capture form API client", () => {
       publicKey: KEY,
       heading: "Contact us",
       enabled: false,
+      consentText: null,
     });
     await updateCaptureForm("t", BUSINESS, { enabled: true }, options);
     await rotateFormKey("t", BUSINESS, options);

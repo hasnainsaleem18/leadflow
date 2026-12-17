@@ -31,8 +31,12 @@ from app.businesses import (
 from app.forms import (
     DEFAULT_HEADING,
     CaptureForm,
+    CaptureFormUpdate,
+    ConsentChanged,
+    ConsentRequired,
     FormUnavailable,
     NewLead,
+    PublicConsent,
     PublicForm,
     new_form_key,
 )
@@ -198,14 +202,13 @@ class InMemoryBusinessStore:
         self._role(user, business)
         return self._forms[business]
 
-    def update_form(
-        self, user: UUID, business: UUID, heading: str | None, enabled: bool | None
-    ) -> CaptureForm:
+    def update_form(self, user: UUID, business: UUID, changes: CaptureFormUpdate) -> CaptureForm:
         self._require_owner(user, business)
-        changes = {"heading": heading, "enabled": enabled}
-        updated = self._forms[business].model_copy(
-            update={key: value for key, value in changes.items() if value is not None}
-        )
+        current = self._forms[business]
+        update = changes.model_dump(exclude_unset=True)
+        if "consent_text" in update and update["consent_text"] != current.consent_text:
+            update["consent_version"] = current.consent_version + 1
+        updated = current.model_copy(update=update)
         self._forms[business] = updated
         return updated
 
@@ -220,20 +223,34 @@ class InMemoryBusinessStore:
     def public_form(self, key: str) -> PublicForm:
         for business, form in self._forms.items():
             if form.public_key == key and form.enabled:
-                return PublicForm(business_name=self._businesses[business][0], heading=form.heading)
+                consent = (
+                    PublicConsent(text=form.consent_text, version=form.consent_version)
+                    if form.consent_text is not None
+                    else None
+                )
+                return PublicForm(
+                    business_name=self._businesses[business][0],
+                    heading=form.heading,
+                    consent=consent,
+                )
         raise FormUnavailable
 
     def submit_lead(self, key: str, lead: NewLead) -> None:
         for business, form in self._forms.items():
             if form.public_key == key and form.enabled:
-                self._store_lead(business, lead)
+                if lead.consent_version is None:
+                    if form.consent_text is not None:
+                        raise ConsentRequired
+                elif form.consent_text is None or lead.consent_version != form.consent_version:
+                    raise ConsentChanged
+                self._store_lead(business, lead, form.consent_text)
                 return
         raise FormUnavailable
 
-    def _store_lead(self, business: UUID, lead: NewLead) -> None:
+    def _store_lead(self, business: UUID, lead: NewLead, consent_text: str | None) -> None:
         leads = self.leads.setdefault(business, [])
         now = datetime.now(UTC)
-        fields = lead.model_dump()
+        fields = {**lead.model_dump(), "consent_text": consent_text}
         for seen in leads:  # an identical resubmission shortly afterwards is not stored again
             if seen["created_at"] > now - REPEAT_WINDOW and all(
                 seen[key] == value for key, value in fields.items()
@@ -251,7 +268,14 @@ class InMemoryBusinessStore:
         )
         original = (match["duplicate_of"] or match["id"]) if match else None
         leads.append(
-            {**fields, "id": uuid4(), "duplicate_of": original, "source": "form", "created_at": now}
+            {
+                **fields,
+                "consented_at": now if consent_text is not None else None,
+                "id": uuid4(),
+                "duplicate_of": original,
+                "source": "form",
+                "created_at": now,
+            }
         )
 
 
@@ -456,7 +480,8 @@ class PostgresBusinessStore:
     @staticmethod
     def _form(db: psycopg.Connection[dict[str, Any]], business: UUID) -> CaptureForm:
         row = db.execute(
-            """select public_key, heading, enabled, key_created_at from public.capture_forms
+            """select public_key, heading, enabled, key_created_at, consent_text, consent_version
+               from public.capture_forms
                where business_id = %s""",
             [business],
         ).fetchone()
@@ -469,16 +494,23 @@ class PostgresBusinessStore:
             self._role(db, user, business)
             return self._form(db, business)
 
-    def update_form(
-        self, user: UUID, business: UUID, heading: str | None, enabled: bool | None
-    ) -> CaptureForm:
+    def update_form(self, user: UUID, business: UUID, changes: CaptureFormUpdate) -> CaptureForm:
         with self._as_user(user) as db:
             self._require_owner(db, user, business)
+            # consent_text can be set to null on purpose, so "not sent" needs its own flag.
             db.execute(
                 """update public.capture_forms
-                   set heading = coalesce(%s, heading), enabled = coalesce(%s, enabled)
+                   set heading = coalesce(%s, heading),
+                       enabled = coalesce(%s, enabled),
+                       consent_text = case when %s then %s else consent_text end
                    where business_id = %s""",
-                [heading, enabled, business],
+                [
+                    changes.heading,
+                    changes.enabled,
+                    "consent_text" in changes.model_fields_set,
+                    changes.consent_text,
+                    business,
+                ],
             )
             return self._form(db, business)
 
@@ -494,17 +526,39 @@ class PostgresBusinessStore:
     def public_form(self, key: str) -> PublicForm:
         with self._session("anon", {}) as db:
             row = db.execute(
-                "select business_name, heading from public.public_form(%s)", [key]
+                """select business_name, heading, consent_text, consent_version
+                   from public.public_form(%s)""",
+                [key],
             ).fetchone()
             if row is None:
                 raise FormUnavailable
-            return PublicForm(**row)
+            consent = (
+                PublicConsent(text=row["consent_text"], version=row["consent_version"])
+                if row["consent_text"] is not None
+                else None
+            )
+            return PublicForm(
+                business_name=row["business_name"], heading=row["heading"], consent=consent
+            )
 
     def submit_lead(self, key: str, lead: NewLead) -> None:
         with self._session("leadflow_intake", {}) as db:
             row = db.execute(
-                "select public.submit_lead(%s, %s, %s, %s, %s, %s) as stored",
-                [key, lead.name, lead.email, lead.phone, lead.company, lead.message],
+                "select public.submit_lead(%s, %s, %s, %s, %s, %s, %s) as outcome",
+                [
+                    key,
+                    lead.name,
+                    lead.email,
+                    lead.phone,
+                    lead.company,
+                    lead.message,
+                    lead.consent_version,
+                ],
             ).fetchone()
-            if row is None or not row["stored"]:
+            outcome = row["outcome"] if row else None
+            if outcome == "consent_required":
+                raise ConsentRequired
+            if outcome == "consent_changed":
+                raise ConsentChanged
+            if outcome != "stored":
                 raise FormUnavailable

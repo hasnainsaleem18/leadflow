@@ -218,15 +218,22 @@ export interface CaptureForm {
   publicKey: string;
   heading: string;
   enabled: boolean;
+  /** What visitors must agree to before sending the form, or null if nothing. */
+  consentText: string | null;
 }
 
 function parseForm(value: unknown): CaptureForm {
   const raw = (value ?? {}) as Record<string, unknown>;
-  const { public_key: publicKey, heading, enabled } = raw;
-  if (typeof publicKey !== "string" || typeof heading !== "string" || typeof enabled !== "boolean") {
+  const { public_key: publicKey, heading, enabled, consent_text: consentText } = raw;
+  if (
+    typeof publicKey !== "string" ||
+    typeof heading !== "string" ||
+    typeof enabled !== "boolean" ||
+    (consentText !== null && typeof consentText !== "string")
+  ) {
     throw new ApiError("invalid_response", "The API sent an unexpected response.");
   }
-  return { publicKey, heading, enabled };
+  return { publicKey, heading, enabled, consentText };
 }
 
 export async function getCaptureForm(
@@ -241,7 +248,7 @@ export async function getCaptureForm(
 export async function updateCaptureForm(
   token: string,
   businessId: string,
-  changes: { heading?: string; enabled?: boolean },
+  changes: { heading?: string; enabled?: boolean; consent_text?: string | null },
   options: ApiOptions = {},
 ): Promise<CaptureForm> {
   const input = { method: "PATCH" as const, token, body: changes, timeoutMs: 10_000 };

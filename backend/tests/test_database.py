@@ -424,7 +424,7 @@ def test_intake_role_can_submit_but_not_read_leads(db: Db, acme: Tenant) -> None
         stored = scalar(
             db, "select public.submit_lead(%s, 'Sam', 'sam@example.com', null, null, null)", key
         )
-    assert stored is True
+    assert stored == "stored"
     assert scalar(db, "select source from public.leads where name = 'Sam'") == "form"
     for role in ("anon", "leadflow_intake"):
         with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, role):
@@ -443,11 +443,11 @@ def test_submit_lead_ignores_unknown_and_switched_off_keys(db: Db, acme: Tenant)
             db,
             "select public.submit_lead('lf_' || repeat('0', 32), 'S', 's@e.co', null, null, null)",
         )
-    assert wrong is False
+    assert wrong == "unavailable"
     key = scalar(db, "select public_key from public.capture_forms")  # form is still off
     with acting_as(db, None, "leadflow_intake"):
         off = scalar(db, "select public.submit_lead(%s, 'S', 's@e.co', null, null, null)", key)
-    assert off is False
+    assert off == "unavailable"
     assert scalar(db, "select count(*) from public.leads where name = 'S'") == 0
 
 
@@ -552,3 +552,22 @@ def test_simultaneous_submissions_are_linked(database_url: str) -> None:
     finally:
         with psycopg.connect(database_url) as cleanup:
             cleanup.execute("delete from public.businesses where id = %s", [tenant.business])
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "update public.leads set consent_text = 'forged', consented_at = now()",
+        "insert into public.leads (business_id, name, email, consent_text, consented_at) "
+        "select id, 'X', 'x@example.com', 'forged', now() from public.businesses",
+        "update public.capture_forms set consent_version = 99",
+    ],
+)
+def test_even_owners_cannot_forge_consent(db: Db, acme: Tenant, statement: str) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
+        db.execute(statement.encode())
+
+
+def test_the_old_submit_lead_without_a_consent_check_is_gone(db: Db) -> None:
+    count = "select count(*) from pg_proc where proname = 'submit_lead'"
+    assert scalar(db, count) == 1
