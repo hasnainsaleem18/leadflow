@@ -6,6 +6,7 @@ create databases and roles. Each run uses a new database and drops it afterwards
 
 import json
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -423,7 +424,7 @@ def test_intake_role_can_submit_but_not_read_leads(db: Db, acme: Tenant) -> None
         stored = scalar(
             db, "select public.submit_lead(%s, 'Sam', 'sam@example.com', null, null, null)", key
         )
-    assert stored is True
+    assert stored == "stored"
     assert scalar(db, "select source from public.leads where name = 'Sam'") == "form"
     for role in ("anon", "leadflow_intake"):
         with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, role):
@@ -442,11 +443,11 @@ def test_submit_lead_ignores_unknown_and_switched_off_keys(db: Db, acme: Tenant)
             db,
             "select public.submit_lead('lf_' || repeat('0', 32), 'S', 's@e.co', null, null, null)",
         )
-    assert wrong is False
+    assert wrong == "unavailable"
     key = scalar(db, "select public_key from public.capture_forms")  # form is still off
     with acting_as(db, None, "leadflow_intake"):
         off = scalar(db, "select public.submit_lead(%s, 'S', 's@e.co', null, null, null)", key)
-    assert off is False
+    assert off == "unavailable"
     assert scalar(db, "select count(*) from public.leads where name = 'S'") == 0
 
 
@@ -471,3 +472,102 @@ def test_anonymous_cannot_call_submit_lead_directly(db: Db, acme: Tenant) -> Non
         db.execute(
             "select public.submit_lead(%s, 'Bot', 'bot@example.com', null, null, null)", [key]
         )
+
+
+def _submit(db: Db, key: str, message: str) -> None:
+    with acting_as(db, None, "leadflow_intake"):
+        db.execute(
+            "select public.submit_lead(%s, 'Sam', 'sam@example.com', null, null, %s)",
+            [key, message],
+        )
+
+
+def test_identical_lead_is_stored_again_after_the_repeat_window(db: Db, acme: Tenant) -> None:
+    key = _live_key(db, acme)
+    _submit(db, key, "quote")
+    _submit(db, key, "quote")
+    count = "select count(*) from public.leads where email = 'sam@example.com'"
+    assert scalar(db, count) == 1
+    db.execute("update public.leads set created_at = now() - interval '11 minutes'")
+    _submit(db, key, "quote")
+    assert scalar(db, count) == 2
+
+
+def test_a_lead_cannot_be_a_duplicate_of_another_tenants_lead(db: Db) -> None:
+    ours, theirs = make_tenant(db, "Ours"), make_tenant(db, "Theirs")
+    with pytest.raises(errors.ForeignKeyViolation), db.transaction():
+        db.execute(
+            "update public.leads set duplicate_of = %s where id = %s", [theirs.lead, ours.lead]
+        )
+
+
+def test_members_cannot_set_duplicate_links(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.member):
+        db.execute("update public.leads set duplicate_of = null")
+
+
+def test_deleting_the_original_keeps_its_duplicates(db: Db, acme: Tenant) -> None:
+    key = _live_key(db, acme)
+    _submit(db, key, "first")
+    _submit(db, key, "second")
+    linked = "select count(*) from public.leads where duplicate_of is not null"
+    assert scalar(db, linked) == 1
+    with acting_as(db, acme.member):
+        db.execute("delete from public.leads where message = 'first'")
+    assert scalar(db, linked) == 0
+    assert (
+        scalar(db, "select business_id from public.leads where message = 'second'") == acme.business
+    )
+
+
+def test_simultaneous_submissions_are_linked(database_url: str) -> None:
+    with psycopg.connect(database_url) as setup:
+        tenant = make_tenant(setup, "Race")
+        key = _live_key(setup, tenant)
+    query = "select public.submit_lead(%s, 'Sam', 'race@example.com', null, null, %s)"
+    try:
+        with (
+            psycopg.connect(database_url) as one,
+            psycopg.connect(database_url) as two,
+            ThreadPoolExecutor(1) as pool,
+        ):
+            one.execute("set role leadflow_intake")
+            two.execute("set role leadflow_intake")
+            one.commit()
+            two.commit()
+            one.execute(query.encode(), [key, "one"])  # holds the lock until it commits
+            waiting = pool.submit(two.execute, query.encode(), [key, "two"])
+            with pytest.raises(TimeoutError):
+                waiting.result(timeout=0.5)
+            one.commit()
+            waiting.result(timeout=5)
+            two.commit()
+        with psycopg.connect(database_url) as check:
+            rows = check.execute(
+                "select id, duplicate_of from public.leads where email = 'race@example.com' "
+                "order by (message = 'two')"
+            ).fetchall()
+        assert len(rows) == 2
+        assert rows[0][1] is None and rows[1][1] == rows[0][0]
+    finally:
+        with psycopg.connect(database_url) as cleanup:
+            cleanup.execute("delete from public.businesses where id = %s", [tenant.business])
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "update public.leads set consent_text = 'forged', consented_at = now()",
+        "insert into public.leads (business_id, name, email, consent_text, consented_at) "
+        "select id, 'X', 'x@example.com', 'forged', now() from public.businesses",
+        "update public.capture_forms set consent_version = 99",
+    ],
+)
+def test_even_owners_cannot_forge_consent(db: Db, acme: Tenant, statement: str) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
+        db.execute(statement.encode())
+
+
+def test_the_old_submit_lead_without_a_consent_check_is_gone(db: Db) -> None:
+    count = "select count(*) from pg_proc where proname = 'submit_lead'"
+    assert scalar(db, count) == 1

@@ -5,7 +5,10 @@ import { describeFailure } from "@/lib/businesses/service";
 export interface FormApi {
   business(businessId: string): Promise<Business>;
   get(businessId: string): Promise<CaptureForm>;
-  update(businessId: string, changes: { heading: string; enabled: boolean }): Promise<CaptureForm>;
+  update(
+    businessId: string,
+    changes: { heading: string; enabled: boolean; consent_text: string | null },
+  ): Promise<CaptureForm>;
   rotate(businessId: string): Promise<CaptureForm>;
 }
 
@@ -16,7 +19,7 @@ export type FormView =
 export type FormSettingsState =
   | { status: "idle" }
   | { status: "saved" }
-  | { status: "error"; message: string; heading?: string; enabled?: boolean };
+  | { status: "error"; message: string; heading?: string; enabled?: boolean; consent?: string };
 
 function explain(error: unknown): string {
   if (error instanceof ApiError && error.status === 403) {
@@ -46,16 +49,24 @@ export async function handleSaveForm(
   const heading = typeof raw === "string" ? raw.trim() : "";
   // A browser leaves an unticked checkbox out of the submission.
   const enabled = data.get("enabled") === "on";
+  const rawConsent = data.get("consent");
+  const consent = typeof rawConsent === "string" ? rawConsent.trim() : "";
+  const kept = { heading, enabled, consent };
   // Count characters the way the API does, so emoji are one each.
   const length = [...heading].length;
   if (length < 1 || length > 120 || /\p{Cc}/u.test(heading)) {
     const message = "Enter a heading of 1 to 120 characters on one line.";
-    return { status: "error", message, heading, enabled };
+    return { status: "error", message, ...kept };
+  }
+  if ([...consent].length > 1000 || /\p{Cc}/u.test(consent)) {
+    const message = "Keep the consent statement to one paragraph of up to 1,000 characters.";
+    return { status: "error", message, ...kept };
   }
   try {
-    await api.update(businessId, { heading, enabled });
+    // An empty box means the form asks for no consent.
+    await api.update(businessId, { heading, enabled, consent_text: consent || null });
   } catch (error) {
-    return { status: "error", message: explain(error), heading, enabled };
+    return { status: "error", message: explain(error), ...kept };
   }
   return { status: "saved" };
 }

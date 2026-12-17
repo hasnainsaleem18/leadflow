@@ -15,10 +15,12 @@ export function SettingsForm({
   action,
   heading,
   enabled,
+  consentText,
 }: {
   action: Action;
   heading: string;
   enabled: boolean;
+  consentText: string | null;
 }) {
   const [state, formAction, pending] = useActionState(action, IDLE);
   const failed = state.status === "error" ? state : null;
@@ -35,6 +37,20 @@ export function SettingsForm({
           aria-describedby={failed ? "settings-error" : undefined}
           required
         />
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="consent">Consent statement (optional)</Label>
+        <Input
+          id="consent"
+          name="consent"
+          defaultValue={failed?.consent ?? consentText ?? ""}
+          placeholder="I agree to be contacted about my enquiry."
+          aria-describedby="consent-help"
+        />
+        <p id="consent-help" className="text-sm text-muted-foreground">
+          Visitors must agree to this to send the form, and each lead keeps the wording they agreed
+          to. Leave it empty to ask for nothing.
+        </p>
       </div>
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="enabled" defaultChecked={failed?.enabled ?? enabled} />

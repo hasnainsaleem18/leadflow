@@ -61,7 +61,11 @@ def test_visitor_sees_only_the_name_and_heading(api: Api) -> None:
     api.call(owner, "PATCH", path(business), json={"heading": "  Get a quote  "})
     response = visit(api, enable(api, owner, business))
     assert response.status_code == 200
-    assert response.json() == {"business_name": "Acme Plumbing", "heading": "Get a quote"}
+    assert response.json() == {
+        "business_name": "Acme Plumbing",
+        "heading": "Get a quote",
+        "consent": None,
+    }
     assert response.headers["Cache-Control"] == "no-store"
 
 
