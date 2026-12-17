@@ -23,6 +23,10 @@ capture form and receive leads through the public API. There is no visitor page 
   public key; members can see it. `GET /public/forms/{key}` returns only the business name and
   heading. `POST /public/forms/{key}/leads` accepts a lead from a visitor (see below). There is no
   visitor page and no screen for viewing leads yet
+- Duplicate detection: an enquiry with the same email or phone as an earlier lead in that business is
+  kept and linked to the first one; an identical resubmission within 10 minutes is stored once
+- Consent recording: an owner can set a consent statement on the form. Visitors must agree to the
+  current wording, and the lead keeps the exact text they agreed to and when
 - Spam protection on the public API: per-address rate limits (429 with `Retry-After`), a honeypot
   field and a 64 KiB cap on request bodies (413)
 - Database schema for businesses, memberships, invites and leads, with row-level security keeping each
@@ -31,7 +35,7 @@ capture form and receive leads through the public API. There is no visitor page 
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Duplicate detection and consent recording for leads, then a hosted, embeddable form page
+- Hosted, embeddable form page
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -92,6 +96,14 @@ It answers `201 {"received": true}`. Fields: `name` (required), `email`, `phone`
 at least one of email or phone is needed. Unknown fields are refused. There is no screen for viewing
 leads yet; check with `select * from leads` in your database.
 
+To try consent, type a statement into **Consent statement** on the Form screen and save.
+`GET /public/forms/<key>` then includes `"consent": {"text": "...", "version": 2}`, and a submission
+needs that number as `"consent_version": 2`. Without it the answer is 422 `consent_required`; with the
+number of older wording it is 409 `consent_changed`.
+
+To try duplicate detection, submit a lead, then another with the same email and a different message.
+`select name, message, duplicate_of from leads` shows the second pointing at the first.
+
 `website` is a honeypot: send `"website": "anything"` and you still get a 201, but no lead is stored.
 One address can submit 10 times in 10 minutes and make 120 public requests a minute, after which it
 gets a 429; the limits are settings in `backend/.env.example`. If you run the API behind a proxy,
@@ -101,6 +113,7 @@ share the proxy's limit.
 ## Database
 The schema is in `supabase/migrations/`. The business routes use it through `LEADFLOW_DATABASE_URL`. To use it in your own Supabase
 project, run `supabase link` then `supabase db push`, or paste the files into the SQL editor in order.
+When you pull new code, apply any new migrations before running the API against that database.
 It has been tested on plain Postgres 16 with a stand-in for Supabase auth, not on a hosted project.
 
 ## Tests

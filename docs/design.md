@@ -199,3 +199,27 @@ Route: `POST /public/forms/{key}/leads`, no sign-in. Answers `201 {"received": t
   separately; move them to a shared store before running more than one instance. Bots that rotate
   addresses or skip hidden fields will get through, and there is no CAPTCHA. Slow uploads are left
   to the proxy's timeouts.
+
+## Duplicates and consent (Day 11)
+- **Repeat enquiries are kept.** A lead sharing an email address or phone number with an earlier lead
+  in the same business gets `duplicate_of` set to the first of them. Nothing is merged: the second
+  message may be the important one, and a shared office number is not proof of one person.
+- **Only identical resubmissions are dropped**: same fields and same consent wording within 10
+  minutes. The visitor gets the same 201 either way, so the response says nothing about who has
+  enquired before.
+- **A link cannot cross tenants.** The foreign key is on `(business_id, duplicate_of)`, so the
+  database refuses it even for a privileged query. Deleting the original clears the link.
+- **Matching is serialised per business** with a transaction-level advisory lock; without it two
+  simultaneous submissions would not see each other.
+- **Consent is versioned.** `GET /public/forms/{key}` returns the wording with a version number, and
+  the submission says which version was ticked. A trigger bumps the number on every change of
+  wording (including back to an earlier text), so nobody is recorded as agreeing to words they were
+  not shown.
+- **The lead stores a copy of the text**, not a reference, so later edits cannot change the record.
+  Signed-in users, owners included, have no insert or update grant on the consent columns.
+- **The check is in `submit_lead()`**, in the same transaction as the insert, and the previous
+  function signature is dropped so there is no path that skips it.
+- **Known limits**: phone numbers are compared by their digits, so `07700 900123` and
+  `+44 7700 900123` do not match. There is no screen for duplicates or consent records until the
+  lead list and detail pages (weeks 3-4). Consent is one statement, without separate purposes or
+  withdrawal. The hosted form (Day 12) must render the statement with an unticked checkbox.
