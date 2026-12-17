@@ -4,7 +4,7 @@ import json
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, LiteralString
 from uuid import UUID, uuid4
 
@@ -36,6 +36,12 @@ from app.forms import (
     PublicForm,
     new_form_key,
 )
+
+REPEAT_WINDOW = timedelta(minutes=10)  # matches submit_lead() in the migrations
+
+
+def _phone_digits(phone: str | None) -> str | None:
+    return "".join(c for c in phone or "" if c in "0123456789") or None
 
 
 @dataclass
@@ -220,11 +226,33 @@ class InMemoryBusinessStore:
     def submit_lead(self, key: str, lead: NewLead) -> None:
         for business, form in self._forms.items():
             if form.public_key == key and form.enabled:
-                self.leads.setdefault(business, []).append(
-                    {**lead.model_dump(), "source": "form", "created_at": datetime.now(UTC)}
-                )
+                self._store_lead(business, lead)
                 return
         raise FormUnavailable
+
+    def _store_lead(self, business: UUID, lead: NewLead) -> None:
+        leads = self.leads.setdefault(business, [])
+        now = datetime.now(UTC)
+        fields = lead.model_dump()
+        for seen in leads:  # an identical resubmission shortly afterwards is not stored again
+            if seen["created_at"] > now - REPEAT_WINDOW and all(
+                seen[key] == value for key, value in fields.items()
+            ):
+                return
+        digits = _phone_digits(lead.phone)
+        match = next(
+            (
+                seen
+                for seen in leads
+                if (lead.email is not None and seen["email"] == lead.email)
+                or (digits is not None and _phone_digits(seen["phone"]) == digits)
+            ),
+            None,
+        )
+        original = (match["duplicate_of"] or match["id"]) if match else None
+        leads.append(
+            {**fields, "id": uuid4(), "duplicate_of": original, "source": "form", "created_at": now}
+        )
 
 
 class PostgresBusinessStore:
