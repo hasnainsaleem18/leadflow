@@ -223,3 +223,27 @@ Route: `POST /public/forms/{key}/leads`, no sign-in. Answers `201 {"received": t
   `+44 7700 900123` do not match. There is no screen for duplicates or consent records until the
   lead list and detail pages (weeks 3-4). Consent is one statement, without separate purposes or
   withdrawal. The hosted form (Day 12) must render the statement with an unticked checkbox.
+
+## Hosted capture form (Day 12)
+- **Visitors' browsers call the API directly**, not through the Next.js server. The rate limits are
+  per client address; a server in the middle would make every visitor share its one address and
+  one busy form could lock out all the others. The cost is that the API address is public
+  (`NEXT_PUBLIC_LEADFLOW_API_URL`) and the web origin must be in `LEADFLOW_CORS_ORIGINS`.
+  Requests are sent without cookies (`credentials: "omit"`), and CORS allows no credentials.
+- **The page shell is static; the form is fetched in the browser**, for the same reason. A page
+  that renders on the server would spend the site's own rate limit on every visit.
+- **Same rules in two places.** `lib/capture/validation.ts` mirrors the API's limits so mistakes are
+  explained beside the field; the API still checks everything. Characters are counted as the API
+  counts them (emoji are one each). If a limit changes, change both.
+- **Consent**: the box is unticked, the wording is shown as fetched, and the version shown is the one
+  sent. If the wording changed meanwhile the API answers 409 and the page reloads the form, keeping
+  the visitor's entries out of a stale agreement.
+- **Honeypot**: an off-screen field (`aria-hidden`, `tabIndex=-1`, `autocomplete=off`), so people
+  and screen readers never meet it. Its value is passed through unchanged; the API treats a bot
+  like a person.
+- **Errors never reveal more than the API does**: an unknown, rotated or switched-off form all show
+  the same "not available" page. The key is kept out of search engines (`noindex`) and out of
+  `Referer` headers (`no-referrer`). A malformed key is a 404 before any request is made.
+- **Known limits**: the page needs JavaScript; there is no CAPTCHA; the page cannot be framed or
+  embedded yet (Day 13); it is English only; the shared link is built from the request's host
+  header, so check it is right behind a proxy.
