@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
@@ -6,6 +7,7 @@ import { RotateKeyForm } from "@/components/forms/rotate-key-form";
 import { SettingsForm } from "@/components/forms/settings-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isUuid } from "@/lib/api";
+import { hostedFormUrl } from "@/lib/capture/link";
 import { formApi } from "@/lib/forms/api";
 import { loadCaptureForm } from "@/lib/forms/service";
 import { getSignedInUser } from "@/lib/supabase/server";
@@ -24,6 +26,15 @@ export default async function CaptureFormPage({
   if (!user) redirect("/sign-in?next=%2Fdashboard");
 
   const view = await loadCaptureForm(formApi(user.accessToken), businessId);
+  const requestHeaders = await headers();
+  const link =
+    view.status === "ok"
+      ? hostedFormUrl(
+          view.form.publicKey,
+          requestHeaders.get("host"),
+          requestHeaders.get("x-forwarded-proto"),
+        )
+      : null;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md items-center p-4">
@@ -48,8 +59,18 @@ export default async function CaptureFormPage({
                 <code className="select-all break-all rounded bg-muted p-2">
                   {view.form.publicKey}
                 </code>
+                {link && (
+                  <>
+                    <h2 className="font-medium">Page for visitors</h2>
+                    <a className="break-all underline" href={link} target="_blank" rel="noreferrer">
+                      {link}
+                    </a>
+                  </>
+                )}
                 <p className="text-muted-foreground">
-                  The visitor page that uses this key is not built yet.
+                  {view.form.enabled
+                    ? "Share this link. Visitors need no account."
+                    : "The form is switched off, so this link shows a not-available page."}
                 </p>
               </div>
               {view.business.role === "owner" ? (
