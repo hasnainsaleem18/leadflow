@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development. You can sign up, create your business, invite people to it, set up its
-capture form and receive leads through the public API. There is no visitor page or lead list yet.
+capture form, share a hosted page for it and receive leads. There is no lead list yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -22,7 +22,11 @@ capture form and receive leads through the public API. There is no visitor page 
 - Capture form per business (API and web): owners set the heading, switch it on or off and rotate its
   public key; members can see it. `GET /public/forms/{key}` returns only the business name and
   heading. `POST /public/forms/{key}/leads` accepts a lead from a visitor (see below). There is no
-  visitor page and no screen for viewing leads yet
+  screen for viewing leads yet
+- Hosted form page at `/f/<key>`: visitors fill in name, email or phone, company and message, tick
+  the consent box if the business set one, and send. No sign-in. Mistakes are explained beside the
+  field, a switched-off or rotated form shows a "not available" page, and the hidden honeypot field is
+  in place. The Form screen shows the link to share
 - Duplicate detection: an enquiry with the same email or phone as an earlier lead in that business is
   kept and linked to the first one; an identical resubmission within 10 minutes is stored once
 - Consent recording: an owner can set a consent statement on the form. Visitors must agree to the
@@ -35,7 +39,7 @@ capture form and receive leads through the public API. There is no visitor page 
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Hosted, embeddable form page
+- Embeddable form snippet and public API docs
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -83,6 +87,11 @@ curl http://localhost:8000/public/forms/<key>
 ```
 
 It answers with the business name and heading. After you create a new key, the old one answers 404.
+
+To try the hosted page, open the link shown on the Form screen (or
+`http://localhost:3000/f/<key>`) in a private window. The page talks to the API from the visitor's
+browser, so `NEXT_PUBLIC_LEADFLOW_API_URL` in `frontend/.env.local` must be an address the visitor can
+reach, and the API's `LEADFLOW_CORS_ORIGINS` must list the site's address.
 
 To submit a lead as a visitor (no sign-in):
 
