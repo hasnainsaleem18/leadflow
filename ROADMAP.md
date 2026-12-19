@@ -19,7 +19,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 - [x] Day 10 (17 Dec 2026): Spam protection: rate limit, honeypot field, body size limit
 - [x] Day 11 (18 Dec 2026): Duplicate detection and consent recording
 - [x] Day 12 (19 Dec 2026): Hosted capture form page
-- [ ] Day 13 (20 Dec 2026): Embeddable form snippet and API docs
+- [x] Day 13 (20 Dec 2026): Embeddable form snippet and API docs
 - [ ] Day 14 (21 Dec 2026): Weeks 1-2 hardening: end-to-end tests and design notes
 
 ## Week 3: pipeline dashboard

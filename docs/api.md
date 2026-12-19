@@ -4,7 +4,7 @@ Two routes let a visitor's browser (or your own server) send an enquiry to a bus
 signing in. Everything else in the API needs a signed-in user and is described in the interactive
 docs at `/docs` when the API runs outside production.
 
-You need the form's **public key** (looks like `lf_` followed by 32 letters and digits). Find it on
+You need the form's **public key** (`lf_` followed by 32 lowercase hexadecimal characters). Find it on
 the **Form** screen. It is not a secret: it identifies the form and gives no access to any lead.
 The form must be switched on. If you rotate the key, the old one stops working immediately.
 
@@ -21,7 +21,7 @@ The Form screen shows both snippets with your address and key filled in.
 Plain iframe (you set the height yourself):
 
 ```html
-<iframe src="https://app.example.com/f/lf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+<iframe src="https://app.example.com/f/lf_0123456789abcdef0123456789abcdef"
         title="Contact us" width="100%" height="640"
         style="border:0" loading="lazy" referrerpolicy="no-referrer"></iframe>
 ```
@@ -30,19 +30,20 @@ Script (adds the iframe where the script is and resizes it to fit the form):
 
 ```html
 <script src="https://app.example.com/embed.js"
-        data-leadflow-form="lf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" async></script>
+        data-leadflow-form="lf_0123456789abcdef0123456789abcdef" async></script>
 ```
 
-The script only creates an iframe that points back at the address it was loaded from. It reads no
-cookies and sends nothing anywhere else. Only the hosted form page may be framed; every other page
-of the web app refuses to be.
+The script only creates an iframe that points back at the address it was loaded from, and listens
+for the form's height. It reads no cookies and sends nothing anywhere. The frame is sandboxed. Only
+the hosted form page may be framed; every other page of the web app refuses to be. If you rotate
+the key, embedded copies show "not available" until you paste the new snippet.
 
 ## `GET /public/forms/{key}`
 
 What to show the visitor. No body. Never cached.
 
 ```bash
-curl https://api.example.com/public/forms/lf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+curl https://api.example.com/public/forms/lf_0123456789abcdef0123456789abcdef
 ```
 
 ```json
@@ -74,7 +75,7 @@ At least one of `email` or `phone` is needed. Text is trimmed. Values must be th
 a lead's business, source or score.
 
 ```bash
-curl -X POST https://api.example.com/public/forms/lf_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/leads \
+curl -X POST https://api.example.com/public/forms/lf_0123456789abcdef0123456789abcdef/leads \
   -H 'Content-Type: application/json' \
   -d '{"name": "Sam Rivera", "email": "sam@example.com", "message": "Need a quote", "consent_version": 2}'
 ```

@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted page for it and receive leads. There is no lead list yet.
+capture form, share a hosted or embedded page for it and receive leads. There is no lead list yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -31,6 +31,10 @@ capture form, share a hosted page for it and receive leads. There is no lead lis
   kept and linked to the first one; an identical resubmission within 10 minutes is stored once
 - Consent recording: an owner can set a consent statement on the form. Visitors must agree to the
   current wording, and the lead keeps the exact text they agreed to and when
+- Embeddable form: the Form screen shows a one-line script snippet (and a plain iframe) that puts
+  the hosted form on your own website, sized to fit. Only that page can be framed; all others refuse.
+  The public lead API also accepts calls from any website's browser. See [docs/api.md](docs/api.md)
+  for the full public API guide (fields, errors, limits, examples)
 - Spam protection on the public API: per-address rate limits (429 with `Retry-After`), a honeypot
   field and a 64 KiB cap on request bodies (413)
 - Database schema for businesses, memberships, invites and leads, with row-level security keeping each
@@ -39,7 +43,6 @@ capture form, share a hosted page for it and receive leads. There is no lead lis
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Embeddable form snippet and public API docs
 - Pipeline dashboard with search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -91,7 +94,11 @@ It answers with the business name and heading. After you create a new key, the o
 To try the hosted page, open the link shown on the Form screen (or
 `http://localhost:3000/f/<key>`) in a private window. The page talks to the API from the visitor's
 browser, so `NEXT_PUBLIC_LEADFLOW_API_URL` in `frontend/.env.local` must be an address the visitor can
-reach, and the API's `LEADFLOW_CORS_ORIGINS` must list the site's address.
+reach. Public capture routes accept any website, so `LEADFLOW_CORS_ORIGINS` is not needed for the form.
+
+To try the embed, open the Form screen, copy the script snippet into a plain `.html` file and serve it
+from any other address (`python3 -m http.server 8080`). The form appears and resizes itself. The API
+address in `frontend/.env.local` must be reachable from the browser.
 
 To submit a lead as a visitor (no sign-in):
 
