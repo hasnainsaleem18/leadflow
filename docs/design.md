@@ -150,7 +150,7 @@ sign-in, `GET /public/forms/{key}`.
   and responses are `no-store`.
 - **Roles**: members read, owners change. Not a member means 404, as elsewhere.
 - **Known limits**: no rate limit on the public lookup yet (Day 10), and no visitor page (Day 12).
-  CORS still allows only the web app's origin, which embedding will need to revisit (Day 13).
+  CORS for other origins was revisited on Day 13.
 
 ## Public lead capture (Day 9)
 Route: `POST /public/forms/{key}/leads`, no sign-in. Answers `201 {"received": true}`.
@@ -247,3 +247,43 @@ Route: `POST /public/forms/{key}/leads`, no sign-in. Answers `201 {"received": t
 - **Known limits**: the page needs JavaScript; there is no CAPTCHA; the page cannot be framed or
   embedded yet (Day 13); it is English only; the shared link is built from the request's host
   header, so check it is right behind a proxy.
+
+## Embedding and API docs (Day 13)
+- **Two ways to embed, one page.** Both snippets show the hosted form (`/f/<key>`) in an iframe, so
+  the validation, consent and honeypot rules exist once. `public/embed.js` is a convenience: it adds
+  the iframe and sizes it. It is plain ES5 and a static file, so it can be audited at a glance and
+  needs no build step. It derives the frame address from its own `src` and never from the host
+  page, so a page cannot point it elsewhere; it checks the key's shape before using it.
+- **Sizing without trust.** The form posts `{type, height}` to its parent. The loader acts only on a
+  message whose `source` is the frame it created and whose `origin` is the app's origin, accepts only
+  a finite number, and clamps it to 200 to 4000 px. The message target is `*` because the embedding
+  site is unknown (the frame sends no Referer); the payload is one number about the page layout.
+  The reported height is the `<body>` height, not the document's, since the document is never
+  shorter than the frame and the frame could not shrink. When framed, `html[data-framed]` drops the
+  form's full-height layout and makes the page background transparent.
+- **Framing is opt-in per page.** Every page except `/f/<key>` and `/embed.js` sends
+  `X-Frame-Options: DENY` and `frame-ancestors 'none'`, so sign-in, the dashboard and settings
+  cannot be clickjacked. `/f/<key>` sends `frame-ancestors *`: it holds nothing worth clicking on for
+  an attacker (the visitor only sends their own enquiry), and the owner decides where it appears by
+  where they paste the snippet. An allow-list of sites per form is a possible later addition.
+  Verified against a production build, because the header patterns are easy to get subtly wrong.
+- **The iframe is sandboxed** (`allow-scripts allow-same-origin allow-forms`): it may not navigate
+  the host page, open pop-ups or use other powers it has no need for. `allow-same-origin` is safe
+  here because the frame is the app's own page, not the host's content.
+- **Public API answers any origin.** `/public/*` returns `Access-Control-Allow-Origin: *` with no
+  credentials, from `PublicCorsMiddleware`, which sits outside the regular CORS middleware and
+  replaces its headers on those paths (so no response carries two values). A business can post
+  from its own page or a Zapier-style tool. This adds nothing a script or `curl` could not already
+  do, since the routes need no cookies, and the rate limits and honeypot are unchanged. Preflights
+  are answered by the middleware itself with a 204, so they cost nothing and are not rate counted.
+  All other routes still use `LEADFLOW_CORS_ORIGINS`; a test proves an unlisted origin gets nothing
+  there and that `/publicity` is not mistaken for a public path.
+- **The API guide cannot quietly rot.** `docs/api.md` is written by hand, but tests fail if a public
+  route is missing from it, if it names an error code the code never returns, or if its stated
+  limits differ from the settings' defaults. The OpenAPI document gives each public route a summary
+  and its 404, 409, 413, 422 and 429 responses.
+- **Known limits**: the script needs JavaScript (the plain iframe snippet is the fallback, and the
+  form itself needs it too); the sandbox attribute is not enforced by very old browsers; `/f/<key>`
+  can be framed by any site, so a hostile site could show the real form inside a misleading page
+  (the visitor still only sends their own enquiry to the business named in the form); the embed
+  was checked in a real browser by hand, not by an automated browser test.

@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = { poweredByHeader: false };
+import { framingHeaders } from "./lib/embed/headers";
+
+const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  headers: async () => framingHeaders,
+};
 
 export default nextConfig;
