@@ -43,7 +43,7 @@ class Api:
         return user
 
     def call(self, user: UUID, method: str, path: str, **kw: Any) -> Any:
-        headers = {"Authorization": f"Bearer {token(sub=str(user))}"}
+        headers = {"Authorization": f"Bearer {token(sub=str(user))}", **kw.pop("headers", {})}
         return self.client.request(method, path, headers=headers, **kw)
 
     def create(self, user: UUID, name: str = "Acme") -> UUID:

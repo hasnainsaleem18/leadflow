@@ -118,7 +118,7 @@ def test_refusal_has_the_standard_shape_and_a_retry_time(client: TestClient) -> 
     assert error["request_id"] == response.headers["X-Request-ID"]
     assert 1 <= int(response.headers["Retry-After"]) <= 600
     assert response.headers["Cache-Control"] == "no-store"
-    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:3000"
+    assert response.headers["Access-Control-Allow-Origin"] == "*"  # public route: any site
 
 
 def test_lookups_are_limited(client: TestClient) -> None:

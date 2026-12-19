@@ -7,7 +7,7 @@ Members can see their business's form; only owners can change it or rotate the k
 import re
 import secrets
 from datetime import datetime
-from typing import Annotated, Protocol, Self
+from typing import Annotated, Any, Protocol, Self
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
@@ -210,8 +210,41 @@ def rotate_key(business_id: UUID, user: CurrentUser, store: Store) -> CaptureFor
     return store.rotate_form_key(user.id, business_id)
 
 
-@public_router.get("/{public_key}")
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    request_id: str
+    details: list[dict[str, str]]
+
+
+class ErrorResponse(BaseModel):
+    """The shape of every error the API returns."""
+
+    error: ErrorBody
+
+
+_UNAVAILABLE: dict[int | str, dict[str, Any]] = {
+    404: {
+        "model": ErrorResponse,
+        "description": "The key is unknown, rotated, malformed or the form is switched off. "
+        "All four look the same on purpose.",
+    }
+}
+_RATE_LIMITED: dict[int | str, dict[str, Any]] = {
+    429: {
+        "model": ErrorResponse,
+        "description": "Too many requests from this address. `Retry-After` gives seconds to wait.",
+    }
+}
+
+
+@public_router.get(
+    "/{public_key}",
+    summary="Read a capture form",
+    responses={**_UNAVAILABLE, **_RATE_LIMITED},
+)
 def public_form(public_key: str, store: Store, response: Response) -> PublicForm:
+    """The business name, heading and consent wording a visitor is shown. Needs no sign-in."""
     # Not cached, so rotating or switching off takes effect immediately.
     response.headers["Cache-Control"] = "no-store"
     # A malformed key gets the same answer as an unknown one, without touching the database.
@@ -220,9 +253,33 @@ def public_form(public_key: str, store: Store, response: Response) -> PublicForm
     return store.public_form(public_key)
 
 
-@public_router.post("/{public_key}/leads", status_code=201)
+@public_router.post(
+    "/{public_key}/leads",
+    status_code=201,
+    summary="Submit a lead",
+    responses={
+        **_UNAVAILABLE,
+        **_RATE_LIMITED,
+        409: {
+            "model": ErrorResponse,
+            "description": "`consent_changed`: the wording changed since the form was read.",
+        },
+        413: {"model": ErrorResponse, "description": "The body is over 64 KiB."},
+        422: {
+            "model": ErrorResponse,
+            "description": "A field is invalid (`details` names it, never its value), or "
+            "`consent_required`: the form has a consent statement and `consent_version` is "
+            "missing.",
+        },
+    },
+)
 def submit_lead(public_key: str, lead: NewLead, store: Store, response: Response) -> LeadReceipt:
-    """Anyone holding a current key of a switched-on form may add a lead to that business."""
+    """Add a lead to the business that owns the key. Needs no sign-in.
+
+    Anyone holding the current key of a switched-on form may do this. The business comes from the
+    key, never from the body. Answers `201 {"received": true}` and nothing else, so a visitor
+    learns nothing about other leads.
+    """
     response.headers["Cache-Control"] = "no-store"
     if not _KEY_PATTERN.fullmatch(public_key):
         raise FormUnavailable

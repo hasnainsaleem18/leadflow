@@ -14,6 +14,7 @@ from app.errors import install_error_handling
 from app.forms import install_form_errors, public_router
 from app.forms import router as forms_router
 from app.protection import Limit, ProtectionMiddleware, RateLimiter
+from app.public_cors import PublicCorsMiddleware
 from app.stores import PostgresBusinessStore
 
 
@@ -59,6 +60,8 @@ def create_app(
         allow_headers=["Authorization", "Content-Type"],
         expose_headers=["X-Request-ID", "Retry-After"],
     )
+    # Outermost: public capture routes answer to any origin, everything else keeps the list above.
+    app.add_middleware(PublicCorsMiddleware)
 
     @app.get("/health", tags=["system"])
     def health() -> Health:
