@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { getPublicForm, submitLead } from "@/lib/capture/client";
 import { loadForm, submitForm, type CaptureApi, type LoadState } from "@/lib/capture/service";
 import { readEntries, type Field } from "@/lib/capture/validation";
+import { browserFrameEnv, startHeightReporting } from "@/lib/embed/frame";
 
 const api: CaptureApi = { load: (key) => getPublicForm(key), submit: (key, lead) => submitLead(key, lead) };
 
@@ -27,6 +28,13 @@ export function CaptureForm({ publicKey }: { publicKey: string }) {
     setLoaded(await loadForm(api, publicKey));
     setPhase({ name: "editing", errors: {} });
   }, [publicKey]);
+
+  useEffect(() => {
+    // When another site embeds this page, tell it how tall the form is so its frame fits.
+    const env = browserFrameEnv();
+    if (env.framed) document.documentElement.dataset.framed = "true";
+    return startHeightReporting(env);
+  }, []);
 
   useEffect(() => {
     // Fetched in the browser so the API's per-address limits apply to each visitor.

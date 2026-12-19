@@ -32,3 +32,13 @@
     @apply bg-background text-foreground antialiased;
   }
 }
+
+/* When the hosted form is embedded in another site's page (see lib/embed/frame.ts): the frame is
+   sized to the form, so the form must not stretch to the frame's height, and the page behind it
+   shows through. Unlayered on purpose, so it wins over the utility classes. */
+html[data-framed] body {
+  background: transparent;
+}
+html[data-framed] main {
+  min-height: 0;
+}
