@@ -20,7 +20,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 - [x] Day 11 (18 Dec 2026): Duplicate detection and consent recording
 - [x] Day 12 (19 Dec 2026): Hosted capture form page
 - [x] Day 13 (20 Dec 2026): Embeddable form snippet and API docs
-- [ ] Day 14 (21 Dec 2026): Weeks 1-2 hardening: end-to-end tests and design notes
+- [x] Day 14 (21 Dec 2026): Weeks 1-2 hardening: end-to-end tests and design notes
 
 ## Week 3: pipeline dashboard
 

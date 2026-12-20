@@ -2,7 +2,7 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development. You can sign up, create your business, invite people to it, set up its
+**Status:** early development; accounts and lead capture (weeks 1-2) are complete. You can sign up, create your business, invite people to it, set up its
 capture form, share a hosted or embedded page for it and receive leads. There is no lead list yet.
 
 ## What works
@@ -39,6 +39,10 @@ capture form, share a hosted or embedded page for it and receive leads. There is
   field and a 64 KiB cap on request bodies (413)
 - Database schema for businesses, memberships, invites and leads, with row-level security keeping each
   business's data separate
+- End-to-end journey tests covering the whole flow, tenant isolation on every business route,
+  authentication on every private route and flood limits (`backend/tests/test_journey.py`), run
+  against both the in-memory fake and real Postgres. See the Day 14 review in
+  [docs/design.md](docs/design.md) for the trust boundaries and known limits
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
