@@ -287,3 +287,48 @@ Route: `POST /public/forms/{key}/leads`, no sign-in. Answers `201 {"received": t
   can be framed by any site, so a hostile site could show the real form inside a misleading page
   (the visitor still only sends their own enquiry to the business named in the form); the embed
   was checked in a real browser by hand, not by an automated browser test.
+
+## Weeks 1-2 review (Day 14)
+Accounts and lead capture are complete. This is the check that the pieces still agree with each
+other, and the list of what is knowingly not done.
+
+**What the journey tests prove** (`backend/tests/test_journey.py`, run against the in-memory fake
+and real Postgres with row-level security, through the real app and middleware):
+- One business goes from creation, invite and form set-up to stored leads, with consent, duplicate
+  linking, honeypot, a stale-consent refusal, key rotation and member removal in one story.
+- **Same answer for "not yours" and "does not exist"**: for every business-scoped route, an outsider
+  gets a byte-for-byte equivalent 404 for a real business and for a made-up id, and none of the
+  business name, form key, invite code, member id or consent wording appears in the reply.
+- **A member cannot do an owner's work** (rename, change or remove roles, invite, change or rotate
+  the form), including promoting themselves.
+- **Every non-public route refuses** a missing, forged, expired, wrong-audience, non-UUID or
+  wrong-scheme credential with the same 401. A junk `Authorization` header does not break the
+  public routes.
+- **Error shape**: every client error has `error.code`, `message` and `request_id`, and a distinctive
+  marker sent in names, emails, phones, unknown fields, malformed JSON, keys and invite codes never
+  comes back in a response.
+- **Floods are bounded and local**: 14 rapid submissions store 10 and answer the rest 429 with
+  `Retry-After`; signed-in routes and other businesses are unaffected.
+
+**Trust boundaries, in one place**
+| Boundary | Enforced by | Fails as |
+| --- | --- | --- |
+| Who is calling | Token check in the API (`auth.py`) | 401, or 503 when unconfigured |
+| Which business | Queries run as the user; row-level security | 404, same as a missing business |
+| What role may do | API role check, then database grants and triggers | 403 |
+| Anonymous intake | `submit_lead()` via the `leadflow_intake` role only | 404 for any dead key |
+| Abuse | Middleware: body cap, rate limits, honeypot | 413, 429, silent 201 |
+| Embedding | Per-page frame headers; sandboxed iframe | Pages refuse framing except the form |
+
+**Known limits carried into weeks 3-8** (each is also noted on its own day above)
+- Rate-limit counters live in process memory: one API instance only, until a shared store is added.
+- No lead can be viewed in the product yet; `leads` is read only by the database. Day 15 adds the
+  API, and the isolation matrix above must then be extended with the lead routes.
+- Member lists show user ids, not emails (no profile table yet).
+- No password reset, no CAPTCHA, no email delivery (invites are passed on by hand).
+- Everything is tested on plain Postgres 16 with a stand-in for Supabase auth, not a hosted project.
+  The first real Supabase deployment (Day 56 guide) should re-run the isolation tests there.
+- The API opens one database connection per call; add a pool when traffic needs it.
+
+**Rule for later days**: any new route that takes a business id gets a line in the journey test's
+route list (`routes_for`), so the outsider and 401 sweeps cover it automatically.
