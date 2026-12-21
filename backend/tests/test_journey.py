@@ -117,6 +117,8 @@ def routes_for(
         ("GET", f"{base}/form", {}),
         ("PATCH", f"{base}/form", {"json": {"enabled": False, "heading": "Hijacked"}}),
         ("POST", f"{base}/form/rotate-key", {}),
+        ("GET", f"{base}/leads", {}),
+        ("GET", f"{base}/leads", {"params": {"sort": "name", "order": "asc", "page_size": 100}}),
     ]
 
 

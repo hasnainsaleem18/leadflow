@@ -40,6 +40,7 @@ from app.forms import (
     PublicForm,
     new_form_key,
 )
+from app.leads import Lead, LeadPage, LeadQuery
 
 REPEAT_WINDOW = timedelta(minutes=10)  # matches submit_lead() in the migrations
 
@@ -246,6 +247,34 @@ class InMemoryBusinessStore:
                 self._store_lead(business, lead, form.consent_text)
                 return
         raise FormUnavailable
+
+    def list_leads(self, user: UUID, business: UUID, query: LeadQuery) -> LeadPage:
+        self._role(user, business)
+        rows = [
+            Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
+            for row in self.leads.get(business, [])
+        ]
+
+        def value(lead: Lead) -> Any:
+            found = getattr(lead, query.sort)
+            return found.lower() if isinstance(found, str) else found
+
+        # Python's sort is stable, even with reverse=True, so sorting by id first makes it the
+        # tie-break. Leads without a value for the field always come last.
+        rows.sort(key=lambda lead: lead.id)
+        present = sorted(
+            (r for r in rows if value(r) is not None), key=value, reverse=query.order == "desc"
+        )
+        missing = [r for r in rows if value(r) is None]
+        rows = present + missing
+        page = rows[query.offset : query.offset + query.page_size]
+        return LeadPage(
+            items=page,
+            page=query.page,
+            page_size=query.page_size,
+            total=len(rows),
+            has_more=query.offset + len(page) < len(rows),
+        )
 
     def _store_lead(self, business: UUID, lead: NewLead, consent_text: str | None) -> None:
         leads = self.leads.setdefault(business, [])
@@ -562,3 +591,39 @@ class PostgresBusinessStore:
                 raise ConsentChanged
             if outcome != "stored":
                 raise FormUnavailable
+
+    _LEAD_ORDER: dict[str, LiteralString] = {
+        "created_at": "created_at",
+        "name": 'lower(name) collate "C"',
+        "company": 'lower(company) collate "C"',
+        "email": 'lower(email) collate "C"',
+    }
+
+    def list_leads(self, user: UUID, business: UUID, query: LeadQuery) -> LeadPage:
+        column = self._LEAD_ORDER[query.sort]
+        direction: LiteralString = "desc" if query.order == "desc" else "asc"
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            total_row = db.execute(
+                "select count(*) as total from public.leads where business_id = %s", [business]
+            ).fetchone()
+            assert total_row is not None
+            rows = db.execute(
+                sql.SQL(
+                    """select id, name, email, phone, company, message, source, duplicate_of,
+                              consented_at, created_at
+                       from public.leads where business_id = %s
+                       order by {column} {direction} nulls last, id
+                       limit %s offset %s"""
+                ).format(column=sql.SQL(column), direction=sql.SQL(direction)),
+                [business, query.page_size, query.offset],
+            ).fetchall()
+        items = [Lead(**row) for row in rows]
+        total = int(total_row["total"])
+        return LeadPage(
+            items=items,
+            page=query.page,
+            page_size=query.page_size,
+            total=total,
+            has_more=query.offset + len(items) < total,
+        )

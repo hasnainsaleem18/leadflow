@@ -27,6 +27,7 @@ class Api:
         add: Callable[[UUID, UUID, str], None],
         leads: Callable[[UUID], list[dict[str, Any]]],
     ) -> None:
+        self.store = store
         self.client = TestClient(create_app(settings(), business_store=store))
         self._register = register
         self._add = add
