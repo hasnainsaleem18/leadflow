@@ -2,7 +2,7 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development; accounts and lead capture (weeks 1-2) are complete. You can sign up, create your business, invite people to it, set up its
+**Status:** early development; accounts and lead capture (weeks 1-2) are complete and the lead list API (week 3) has started. You can sign up, create your business, invite people to it, set up its
 capture form, share a hosted or embedded page for it and receive leads. There is no lead list yet.
 
 ## What works
@@ -43,11 +43,14 @@ capture form, share a hosted or embedded page for it and receive leads. There is
   authentication on every private route and flood limits (`backend/tests/test_journey.py`), run
   against both the in-memory fake and real Postgres. See the Day 14 review in
   [docs/design.md](docs/design.md) for the trust boundaries and known limits
+- Lead list API: `GET /businesses/{id}/leads` for any member, with `page`, `page_size` (max 100),
+  `sort` (`created_at`, `name`, `company`, `email`) and `order`. Returns the leads plus the total.
+  Business isolation and ordering are tested on the fake and on real Postgres
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Pipeline dashboard with search, notes and CSV import
+- Pipeline dashboard (lead table, stages, board), search, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
 - Reminders and analytics
@@ -113,13 +116,23 @@ curl -X POST http://localhost:8000/public/forms/<key>/leads \
 ```
 
 It answers `201 {"received": true}`. Fields: `name` (required), `email`, `phone`, `company`, `message`;
-at least one of email or phone is needed. Unknown fields are refused. There is no screen for viewing
-leads yet; check with `select * from leads` in your database.
+at least one of email or phone is needed. Unknown fields are refused. You can read them with the lead list API below
+or `select * from leads` in your database.
 
 To try consent, type a statement into **Consent statement** on the Form screen and save.
 `GET /public/forms/<key>` then includes `"consent": {"text": "...", "version": 2}`, and a submission
 needs that number as `"consent_version": 2`. Without it the answer is 422 `consent_required`; with the
 number of older wording it is 409 `consent_changed`.
+
+To list the leads you have captured (use a sign-in token from your Supabase session):
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  'http://localhost:8000/businesses/<business-id>/leads?sort=name&order=asc&page_size=10'
+```
+
+It answers `{"items": [...], "page": 1, "page_size": 10, "total": 42, "has_more": true}`. Someone who
+is not a member of that business gets a 404.
 
 To try duplicate detection, submit a lead, then another with the same email and a different message.
 `select name, message, duplicate_of from leads` shows the second pointing at the first.

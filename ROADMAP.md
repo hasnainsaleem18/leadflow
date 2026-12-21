@@ -24,7 +24,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 
 ## Week 3: pipeline dashboard
 
-- [ ] Day 15 (22 Dec 2026): Lead list API with pagination and sorting
+- [x] Day 15 (22 Dec 2026): Lead list API with pagination and sorting
 - [ ] Day 16 (23 Dec 2026): Dashboard layout and lead table
 - [ ] Day 17 (24 Dec 2026): Pipeline stages and stage change history
 - [ ] Day 18 (25 Dec 2026): Board view by stage
