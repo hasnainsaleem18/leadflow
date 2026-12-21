@@ -13,6 +13,7 @@ from app.config import Settings
 from app.errors import install_error_handling
 from app.forms import install_form_errors, public_router
 from app.forms import router as forms_router
+from app.leads import router as leads_router
 from app.protection import Limit, ProtectionMiddleware, RateLimiter
 from app.public_cors import PublicCorsMiddleware
 from app.stores import PostgresBusinessStore
@@ -51,6 +52,7 @@ def create_app(
     app.include_router(businesses_router)
     app.include_router(invites_router)
     app.include_router(forms_router)
+    app.include_router(leads_router)
     app.include_router(public_router)
     # Added last so it is outermost: error responses also carry CORS headers.
     app.add_middleware(

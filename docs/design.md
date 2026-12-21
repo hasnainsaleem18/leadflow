@@ -322,8 +322,7 @@ and real Postgres with row-level security, through the real app and middleware):
 
 **Known limits carried into weeks 3-8** (each is also noted on its own day above)
 - Rate-limit counters live in process memory: one API instance only, until a shared store is added.
-- No lead can be viewed in the product yet; `leads` is read only by the database. Day 15 adds the
-  API, and the isolation matrix above must then be extended with the lead routes.
+- Leads can be listed through the API (Day 15) but there is no screen for them until Day 16.
 - Member lists show user ids, not emails (no profile table yet).
 - No password reset, no CAPTCHA, no email delivery (invites are passed on by hand).
 - Everything is tested on plain Postgres 16 with a stand-in for Supabase auth, not a hosted project.
@@ -332,3 +331,27 @@ and real Postgres with row-level security, through the real app and middleware):
 
 **Rule for later days**: any new route that takes a business id gets a line in the journey test's
 route list (`routes_for`), so the outsider and 401 sweeps cover it automatically.
+
+## Lead list API (Day 15)
+Route: `GET /businesses/{id}/leads?page=&page_size=&sort=&order=`, any member, code in `leads.py`.
+
+- **Tenant isolation is unchanged**: the Postgres store runs the query as the signed-in user, so
+  row-level security limits it to the caller's businesses, and an explicit membership check first
+  gives non-members the same 404 as a missing business. The route is in the journey test's
+  `routes_for` list, so the outsider sweep and the 401 sweep cover it.
+- **Page number and size, not cursors.** A small business has hundreds or a few thousand leads, and
+  the dashboard needs "page 3 of 12" and sorting by name, which cursors make awkward. `page` is
+  capped at 10 000 and `page_size` at 100, so one request has bounded cost. Deep offsets get slower;
+  if a tenant ever has hundreds of thousands of leads, switch to keyset paging then.
+- **Stable ordering.** Every sort ends in the lead id, so a page boundary never repeats or skips a
+  lead when values tie. Leads missing the sorted field (no company, say) come last in both
+  directions. Names, companies and emails sort case-insensitively and by byte order
+  (`collate "C"`), so the fake and Postgres agree and the result does not depend on the server's
+  locale.
+- **Sort fields are an allow-list** (`created_at`, `name`, `company`, `email`). The API validates
+  them as a `Literal`, and the SQL only ever receives fixed fragments chosen from a dictionary, never
+  the caller's text.
+- **What is returned**: contact details, message, source, `duplicate_of` and `consented_at`. The
+  stored consent wording is left out of lists; it belongs on the detail page (Day 19).
+- **Known limit**: only `created_at` has an index. Sorting by name on a very large business scans
+  that business's rows; fine at this size, and `explain` is the first thing to check if it is slow.
