@@ -2,8 +2,8 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development; accounts and lead capture (weeks 1-2) are complete and the lead list API (week 3) has started. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it and receive leads. There is no lead list yet.
+**Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) has started. You can sign up, create your business, invite people to it, set up its
+capture form, share a hosted or embedded page for it, receive leads and see them in a sortable table. There are no stages, search, notes or lead detail pages yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -21,8 +21,7 @@ capture form, share a hosted or embedded page for it and receive leads. There is
   expire after 7 days and can be revoked
 - Capture form per business (API and web): owners set the heading, switch it on or off and rotate its
   public key; members can see it. `GET /public/forms/{key}` returns only the business name and
-  heading. `POST /public/forms/{key}/leads` accepts a lead from a visitor (see below). There is no
-  screen for viewing leads yet
+  heading. `POST /public/forms/{key}/leads` accepts a lead from a visitor (see below)
 - Hosted form page at `/f/<key>`: visitors fill in name, email or phone, company and message, tick
   the consent box if the business set one, and send. No sign-in. Mistakes are explained beside the
   field, a switched-off or rotated form shows a "not available" page, and the hidden honeypot field is
@@ -46,11 +45,15 @@ capture form, share a hosted or embedded page for it and receive leads. There is
 - Lead list API: `GET /businesses/{id}/leads` for any member, with `page`, `page_size` (max 100),
   `sort` (`created_at`, `name`, `company`, `email`) and `order`. Returns the leads plus the total.
   Business isolation and ordering are tested on the fake and on real Postgres
+- Lead table at `/leads/<business>` (from the Leads link on the dashboard): name, company, email,
+  received date and source, sortable by clicking a column, paged 10/25/50/100 at a time, with
+  repeat enquiries marked. The view is kept in the address bar so it can be bookmarked or shared.
+  Any member can open it; lead text is shown as plain text only
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Pipeline dashboard (lead table, stages, board), search, notes and CSV import
+- Pipeline stages and board, lead detail page, search and filters, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
 - Reminders and analytics
