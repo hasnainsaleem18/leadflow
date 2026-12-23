@@ -355,3 +355,35 @@ Route: `GET /businesses/{id}/leads?page=&page_size=&sort=&order=`, any member, c
   stored consent wording is left out of lists; it belongs on the detail page (Day 19).
 - **Known limit**: only `created_at` has an index. Sorting by name on a very large business scans
   that business's rows; fine at this size, and `explain` is the first thing to check if it is slow.
+
+## Dashboard layout and lead table (Day 16)
+Page: `/leads/<businessId>`, code in `frontend/app/leads/`, `frontend/components/leads/` and
+`frontend/lib/leads/`.
+
+- **The address bar is the state.** Page, page size, sort column and direction live in the URL
+  (`?page=2&size=50&sort=name&order=asc`), so a view can be bookmarked, shared with a colleague and
+  survives a reload, and the table needs no client-side JavaScript. Sorting and paging are plain
+  links; the page is rendered on the server.
+- **Parameters are never trusted.** `parseLeadQuery` accepts only whole numbers in range, a page size
+  from a fixed list and a sort column from an allow-list; anything else falls back to the default
+  rather than showing an error or being forwarded to the API. Defaults are left out of generated
+  links so URLs stay short.
+- **Out-of-range pages recover.** If a link points past the last page (leads were removed since) the
+  screen loads the last real page instead of an empty table.
+- **Tenant isolation is the API's job.** The page sends the user's own token, so a business that is
+  not yours gets the API's 404 and the page says "not found, or you no longer belong to it", exactly
+  like the form and team pages. `/leads` is in the proxy's signed-in list and the page checks the
+  session again itself.
+- **Lead text is untrusted.** Names, companies, emails and phones come from anonymous visitors. They
+  are rendered as React text (escaped), never as HTML, and never become `mailto:` or `tel:` links;
+  that is tested by rendering a hostile lead. Long values wrap and the table scrolls sideways on a
+  narrow screen instead of breaking the layout.
+- **Accessibility**: a real `<table>` with a hidden caption, column headers with `aria-sort`, row
+  headers for names, labelled navigation, and a live "26-50 of 90" range.
+- **Shell**: `DashboardShell` (business name, Leads / Capture form / Team links, sign-out) wraps the
+  leads page. The Team link is shown to owners only; that is convenience, the API still enforces it.
+  The older form and team pages still use their own cards and will move onto the shell as they are
+  next touched (Day 19 onward).
+- **Known limits**: the table shows contact details and source only. Stage, score and notes arrive
+  on later days, and rows do not link to a detail page until Day 19. Times are shown as UTC dates so
+  the server and browser agree; per-user time zones are not handled.

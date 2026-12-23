@@ -42,6 +42,11 @@ export default async function DashboardPage() {
                     <span className="min-w-0 break-words font-medium">{business.name}</span>
                     <span className="flex items-center gap-2">
                       <Button asChild variant="ghost" size="sm">
+                        <Link href={`/leads/${business.id}`}>
+                          Leads<span className="sr-only"> of {business.name}</span>
+                        </Link>
+                      </Button>
+                      <Button asChild variant="ghost" size="sm">
                         <Link href={`/forms/${business.id}`}>
                           Form<span className="sr-only"> for {business.name}</span>
                         </Link>
@@ -60,7 +65,6 @@ export default async function DashboardPage() {
                   </li>
                 ))}
               </ul>
-              <p className="text-sm text-muted-foreground">Leads will appear here.</p>
               <Link className="text-sm underline" href="/invite">
                 Join another business with an invite code
               </Link>

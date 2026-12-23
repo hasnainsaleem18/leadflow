@@ -1,0 +1,83 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+
+import { DashboardShell } from "@/components/dashboard/shell";
+import { LeadTable } from "@/components/leads/lead-table";
+import { Pagination } from "@/components/leads/pagination";
+import { Button } from "@/components/ui/button";
+import { isUuid } from "@/lib/api";
+import { leadsApi } from "@/lib/leads/api";
+import { parseLeadQuery } from "@/lib/leads/query";
+import { loadLeads } from "@/lib/leads/service";
+import { getSignedInUser } from "@/lib/supabase/server";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Leads · LeadFlow" };
+
+export default async function LeadsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ businessId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { businessId } = await params;
+  if (!isUuid(businessId)) notFound();
+  const user = await getSignedInUser();
+  if (!user) redirect(`/sign-in?next=${encodeURIComponent(`/leads/${businessId}`)}`);
+
+  const query = parseLeadQuery(await searchParams);
+  const view = await loadLeads(leadsApi(user.accessToken), businessId, query);
+
+  if (view.status === "error") {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-md flex-col items-start justify-center gap-4 p-4">
+        <h1 className="text-xl font-semibold">Leads</h1>
+        <p role="alert" className="text-sm text-destructive">
+          {view.message}
+        </p>
+        <Button asChild>
+          <Link href="/dashboard">Back to dashboard</Link>
+        </Button>
+      </main>
+    );
+  }
+
+  const { business, leads } = view;
+  return (
+    <DashboardShell
+      businessId={business.id}
+      businessName={business.name}
+      role={business.role}
+      active="leads"
+      email={user.email}
+    >
+      <div className="grid gap-4">
+        <div>
+          <h1 className="text-xl font-semibold">Leads</h1>
+          <p className="text-sm text-muted-foreground">
+            {leads.total === 1 ? "1 lead" : `${leads.total} leads`} in total.
+          </p>
+        </div>
+        {leads.total === 0 ? (
+          <div className="grid gap-2 rounded-md border border-dashed p-8 text-center">
+            <p className="font-medium">No leads yet</p>
+            <p className="text-sm text-muted-foreground">
+              Share your capture form and enquiries will show up here.
+            </p>
+            <div>
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/forms/${business.id}`}>Open the capture form</Link>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <LeadTable businessId={business.id} leads={leads.items} query={view.query} />
+            <Pagination businessId={business.id} leads={leads} query={view.query} lastPage={view.lastPage} />
+          </>
+        )}
+      </div>
+    </DashboardShell>
+  );
+}
