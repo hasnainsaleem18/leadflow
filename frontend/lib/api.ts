@@ -264,3 +264,110 @@ export async function rotateFormKey(
   const path = `${businessPath(businessId)}/form/rotate-key`;
   return parseForm(await requestJson(path, input, options));
 }
+
+export type LeadSort = "created_at" | "name" | "company" | "email";
+export type SortOrder = "asc" | "desc";
+
+export interface Lead {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  message: string | null;
+  source: "manual" | "form" | "import" | "api";
+  /** The first lead from the same person, if this one is a repeat. */
+  duplicateOf: string | null;
+  consentedAt: string | null;
+  createdAt: string;
+}
+
+export interface LeadPage {
+  items: Lead[];
+  page: number;
+  pageSize: number;
+  /** All leads of the business, not just this page. */
+  total: number;
+  hasMore: boolean;
+}
+
+export interface LeadQuery {
+  page: number;
+  pageSize: number;
+  sort: LeadSort;
+  order: SortOrder;
+}
+
+const SOURCES = ["manual", "form", "import", "api"] as const;
+
+function invalid(): never {
+  throw new ApiError("invalid_response", "The API sent an unexpected response.");
+}
+
+function nullableString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return typeof value === "string" ? value : invalid();
+}
+
+function parseLead(value: unknown): Lead {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const { id, name, source, created_at: createdAt } = raw;
+  if (
+    typeof id !== "string" ||
+    typeof name !== "string" ||
+    typeof createdAt !== "string" ||
+    !SOURCES.includes(source as (typeof SOURCES)[number])
+  ) {
+    return invalid();
+  }
+  return {
+    id,
+    name,
+    email: nullableString(raw.email),
+    phone: nullableString(raw.phone),
+    company: nullableString(raw.company),
+    message: nullableString(raw.message),
+    source: source as Lead["source"],
+    duplicateOf: nullableString(raw.duplicate_of),
+    consentedAt: nullableString(raw.consented_at),
+    createdAt,
+  };
+}
+
+function parseLeadPage(value: unknown): LeadPage {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const { items, page, page_size: pageSize, total, has_more: hasMore } = raw;
+  if (
+    !Array.isArray(items) ||
+    !Number.isInteger(page) ||
+    !Number.isInteger(pageSize) ||
+    !Number.isInteger(total) ||
+    typeof hasMore !== "boolean"
+  ) {
+    return invalid();
+  }
+  return {
+    items: items.map(parseLead),
+    page: page as number,
+    pageSize: pageSize as number,
+    total: total as number,
+    hasMore,
+  };
+}
+
+/** One page of a business's leads. Members only; anyone else gets a 404. */
+export async function listLeads(
+  token: string,
+  businessId: string,
+  query: LeadQuery,
+  options: ApiOptions = {},
+): Promise<LeadPage> {
+  const params = new URLSearchParams({
+    page: String(query.page),
+    page_size: String(query.pageSize),
+    sort: query.sort,
+    order: query.order,
+  });
+  const path = `${businessPath(businessId)}/leads?${params}`;
+  return parseLeadPage(await requestJson(path, { token, timeoutMs: 8000 }, options));
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createBusiness, getHealth, listBusinesses } from "./api";
+import { createBusiness, getHealth, listBusinesses, listLeads } from "./api";
 
 const reply = (body: string, status = 200): typeof fetch => {
   return async () => new Response(body, { status });
@@ -98,4 +98,67 @@ describe("businesses", () => {
       });
     },
   );
+});
+
+describe("listLeads", () => {
+  const BUSINESS = "7b0c1c7e-6a52-4f55-9a3f-1f2a3b4c5d6e";
+  const QUERY = { page: 2, pageSize: 10, sort: "name", order: "asc" } as const;
+  const wire = {
+    id: "l1",
+    name: "Sam",
+    email: "sam@example.com",
+    phone: null,
+    company: "Acme",
+    message: null,
+    source: "form",
+    duplicate_of: null,
+    consented_at: null,
+    created_at: "2026-12-01T10:00:00Z",
+  };
+
+  it("sends the query and parses the page", async () => {
+    let url = "";
+    let auth: string | undefined = "";
+    const fetchImpl: typeof fetch = async (input, init) => {
+      url = String(input);
+      auth = (init?.headers as Record<string, string | undefined>).Authorization;
+      return new Response(
+        JSON.stringify({ items: [wire], page: 2, page_size: 10, total: 11, has_more: false }),
+      );
+    };
+    const page = await listLeads("tok", BUSINESS, QUERY, { fetchImpl, baseUrl: "http://api.test" });
+    expect(url).toBe(`http://api.test/businesses/${BUSINESS}/leads?page=2&page_size=10&sort=name&order=asc`);
+    expect(auth).toBe("Bearer tok");
+    expect(page).toMatchObject({ page: 2, pageSize: 10, total: 11, hasMore: false });
+    expect(page.items[0]).toMatchObject({ name: "Sam", email: "sam@example.com", duplicateOf: null });
+  });
+
+  it("refuses an id that is not a UUID before calling the API", async () => {
+    let called = false;
+    const fetchImpl: typeof fetch = async () => {
+      called = true;
+      return new Response("{}");
+    };
+    await expect(listLeads("tok", "../x", QUERY, { fetchImpl })).rejects.toMatchObject({ status: 404 });
+    expect(called).toBe(false);
+  });
+
+  it.each([
+    ["a missing list", { page: 1, page_size: 1, total: 0, has_more: false }],
+    ["a lead with an unknown source", { items: [{ ...wire, source: "magic" }], page: 1, page_size: 1, total: 1, has_more: false }],
+    ["a lead with a numeric name", { items: [{ ...wire, name: 5 }], page: 1, page_size: 1, total: 1, has_more: false }],
+    ["a non-numeric total", { items: [], page: 1, page_size: 1, total: "1", has_more: false }],
+  ])("rejects %s", async (_label, body) => {
+    const fetchImpl: typeof fetch = async () => new Response(JSON.stringify(body));
+    await expect(listLeads("tok", BUSINESS, QUERY, { fetchImpl })).rejects.toMatchObject({
+      code: "invalid_response",
+    });
+  });
+
+  it("passes a 404 through", async () => {
+    const body = '{"error":{"code":"not_found","message":"Not found"}}';
+    await expect(listLeads("tok", BUSINESS, QUERY, { fetchImpl: reply(body, 404) })).rejects.toMatchObject({
+      status: 404,
+    });
+  });
 });
