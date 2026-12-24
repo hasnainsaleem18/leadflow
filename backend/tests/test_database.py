@@ -571,3 +571,153 @@ def test_even_owners_cannot_forge_consent(db: Db, acme: Tenant, statement: str) 
 def test_the_old_submit_lead_without_a_consent_check_is_gone(db: Db) -> None:
     count = "select count(*) from pg_proc where proname = 'submit_lead'"
     assert scalar(db, count) == 1
+
+
+# --- Pipeline stages and their history ---------------------------------------------------------
+
+
+def stage_rows(db: Db, lead: UUID) -> list[tuple[str, str, UUID | None]]:
+    rows = db.execute(
+        "select from_stage, to_stage, changed_by from public.lead_stage_changes "
+        "where lead_id = %s order by changed_at, seq",
+        [lead],
+    ).fetchall()
+    return [(r[0], r[1], r[2]) for r in rows]
+
+
+def test_leads_start_in_new_and_history_starts_empty(db: Db, acme: Tenant) -> None:
+    assert scalar(db, "select stage from public.leads where id = %s", acme.lead) == "new"
+    assert stage_rows(db, acme.lead) == []
+
+
+def test_a_stage_change_is_recorded_by_the_database_itself(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set stage = 'contacted' where id = %s", [acme.lead])
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set stage = 'won' where id = %s", [acme.lead])
+    assert stage_rows(db, acme.lead) == [
+        ("new", "contacted", acme.member),
+        ("contacted", "won", acme.owner),
+    ]
+
+
+def test_setting_the_same_stage_records_nothing(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set stage = 'new' where id = %s", [acme.lead])
+        db.execute("update public.leads set name = 'Janet' where id = %s", [acme.lead])
+    assert stage_rows(db, acme.lead) == []
+
+
+def test_stage_changed_at_moves_only_with_the_stage(db: Db, acme: Tenant) -> None:
+    query = "select stage_changed_at from public.leads where id = %s"
+    # Backdate it (as the admin), so a later change is visibly newer inside one transaction.
+    db.execute(
+        "update public.leads set stage_changed_at = now() - interval '1 day' where id = %s",
+        [acme.lead],
+    )
+    earlier = scalar(db, query, acme.lead)
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set name = 'Janet' where id = %s", [acme.lead])
+    assert scalar(db, query, acme.lead) == earlier
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set stage = 'qualified' where id = %s", [acme.lead])
+    assert scalar(db, query, acme.lead) > earlier
+
+
+def test_the_database_accepts_exactly_the_stages_the_api_lists(db: Db, acme: Tenant) -> None:
+    from app.leads import STAGES
+
+    for stage in STAGES:
+        db.execute("update public.leads set stage = 'new' where id = %s", [acme.lead])
+        with acting_as(db, acme.owner):
+            db.execute("update public.leads set stage = %s where id = %s", [stage, acme.lead])
+        assert scalar(db, "select stage from public.leads where id = %s", acme.lead) == stage
+    definition = scalar(
+        db,
+        "select pg_get_constraintdef(oid) from pg_constraint "
+        "where conrelid = 'public.leads'::regclass and conname = 'leads_stage_check'",
+    )
+    assert definition.count("::text") == len(STAGES)  # nothing extra is allowed
+
+
+def test_only_the_listed_stages_are_accepted(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.CheckViolation), acting_as(db, acme.owner):
+        db.execute("update public.leads set stage = 'archived' where id = %s", [acme.lead])
+
+
+def test_history_cannot_be_written_edited_or_deleted_by_signed_in_users(
+    db: Db, acme: Tenant
+) -> None:
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set stage = 'contacted' where id = %s", [acme.lead])
+    for user in (acme.owner, acme.member):
+        for query in [
+            "insert into public.lead_stage_changes (business_id, lead_id, from_stage, to_stage) "
+            "values (%s, %s, 'new', 'won')",
+            "update public.lead_stage_changes set to_stage = 'won' where business_id = %s",
+            "delete from public.lead_stage_changes where business_id = %s",
+        ]:
+            params = [acme.business, acme.lead] if query.startswith("insert") else [acme.business]
+            with pytest.raises(errors.InsufficientPrivilege), acting_as(db, user):
+                db.execute(query.encode(), params)
+    assert stage_rows(db, acme.lead) == [("new", "contacted", acme.owner)]
+
+
+def test_people_cannot_set_the_timestamp_or_the_starting_stage(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
+        db.execute("update public.leads set stage_changed_at = now() where id = %s", [acme.lead])
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
+        db.execute(
+            "insert into public.leads (business_id, name, email, stage) "
+            "values (%s, 'x', 'x@example.com', 'won')",
+            [acme.business],
+        )
+
+
+def test_history_is_private_to_the_business(db: Db, acme: Tenant, globex: Tenant) -> None:
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set stage = 'won' where id = %s", [acme.lead])
+    with acting_as(db, globex.owner):
+        assert scalar(db, "select count(*) from public.lead_stage_changes") == 0
+        # And another business's lead cannot be moved at all.
+        moved = db.execute("update public.leads set stage = 'lost' where id = %s", [acme.lead])
+        assert moved.rowcount == 0
+    with acting_as(db, acme.member):
+        assert scalar(db, "select count(*) from public.lead_stage_changes") == 1
+    assert scalar(db, "select stage from public.leads where id = %s", acme.lead) == "won"
+
+
+def test_anonymous_cannot_read_history(db: Db) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, "anon"):
+        db.execute("select * from public.lead_stage_changes")
+
+
+def test_history_cannot_point_at_another_businesss_lead(
+    db: Db, acme: Tenant, globex: Tenant
+) -> None:
+    with pytest.raises(errors.ForeignKeyViolation):
+        db.execute(
+            "insert into public.lead_stage_changes (business_id, lead_id, from_stage, to_stage) "
+            "values (%s, %s, 'new', 'won')",
+            [globex.business, acme.lead],
+        )
+
+
+def test_deleting_a_lead_removes_its_history(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set stage = 'won' where id = %s", [acme.lead])
+        db.execute("delete from public.leads where id = %s", [acme.lead])
+    assert stage_rows(db, acme.lead) == []
+
+
+def test_deleting_a_user_keeps_the_history_but_forgets_who(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set stage = 'won' where id = %s", [acme.lead])
+    db.execute("delete from public.memberships where user_id = %s", [acme.member])
+    db.execute("delete from auth.users where id = %s", [acme.member])
+    assert stage_rows(db, acme.lead) == [("new", "won", None)]
+
+
+def test_the_trigger_function_is_not_callable_by_users(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
+        db.execute("select private.record_stage_change()")
