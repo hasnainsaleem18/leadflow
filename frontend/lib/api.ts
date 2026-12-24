@@ -268,6 +268,10 @@ export async function rotateFormKey(
 export type LeadSort = "created_at" | "name" | "company" | "email";
 export type SortOrder = "asc" | "desc";
 
+/** The pipeline, first to last. A lead may move from any stage to any other. */
+export const LEAD_STAGES = ["new", "contacted", "qualified", "proposal", "won", "lost"] as const;
+export type LeadStage = (typeof LEAD_STAGES)[number];
+
 export interface Lead {
   id: string;
   name: string;
@@ -279,6 +283,9 @@ export interface Lead {
   /** The first lead from the same person, if this one is a repeat. */
   duplicateOf: string | null;
   consentedAt: string | null;
+  stage: LeadStage;
+  /** When the lead entered its current stage (its creation time until it is first moved). */
+  stageChangedAt: string;
   createdAt: string;
 }
 
@@ -311,12 +318,14 @@ function nullableString(value: unknown): string | null {
 
 function parseLead(value: unknown): Lead {
   const raw = (value ?? {}) as Record<string, unknown>;
-  const { id, name, source, created_at: createdAt } = raw;
+  const { id, name, source, stage, stage_changed_at: stageChangedAt, created_at: createdAt } = raw;
   if (
     typeof id !== "string" ||
     typeof name !== "string" ||
     typeof createdAt !== "string" ||
-    !SOURCES.includes(source as (typeof SOURCES)[number])
+    typeof stageChangedAt !== "string" ||
+    !SOURCES.includes(source as (typeof SOURCES)[number]) ||
+    !LEAD_STAGES.includes(stage as LeadStage)
   ) {
     return invalid();
   }
@@ -330,6 +339,8 @@ function parseLead(value: unknown): Lead {
     source: source as Lead["source"],
     duplicateOf: nullableString(raw.duplicate_of),
     consentedAt: nullableString(raw.consented_at),
+    stage: stage as LeadStage,
+    stageChangedAt,
     createdAt,
   };
 }
