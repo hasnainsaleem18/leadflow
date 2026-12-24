@@ -1,21 +1,28 @@
-"""Reading leads: the list route, its paging and sorting rules, and the storage contract.
+"""Reading leads and moving them through the pipeline: routes, rules and the storage contract.
 
-Any member of a business may list its leads. A caller who is not a member gets the same 404 as
-for a business that does not exist. Paging is by page number and size, and every sort ends in the
-lead id, so a page boundary never repeats or skips a lead.
+Any member of a business may list its leads and move them between stages. A caller who is not a
+member gets the same 404 as for a business that does not exist. Paging is by page number and size,
+and every sort ends in the lead id, so a page boundary never repeats or skips a lead.
+
+Stages are a fixed, ordered list. A lead may move to any stage from any other (people make
+mistakes), and every real change is recorded in an append-only history. Moving a lead to the stage
+it is already in changes nothing and records nothing.
 """
 
 from datetime import datetime
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Literal, Protocol, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from app.auth import CurrentUser
 
 SortField = Literal["created_at", "name", "company", "email"]
 SortOrder = Literal["asc", "desc"]
+Stage = Literal["new", "contacted", "qualified", "proposal", "won", "lost"]
+STAGES: tuple[Stage, ...] = get_args(Stage)  # pipeline order, first to last
+MAX_STAGE_HISTORY = 200
 MAX_PAGE_SIZE = 100
 MAX_PAGE = 10_000
 
@@ -30,7 +37,24 @@ class Lead(BaseModel):
     source: Literal["manual", "form", "import", "api"]
     duplicate_of: UUID | None  # the first lead from the same person, if this is a repeat
     consented_at: datetime | None  # when the visitor agreed to the form's consent statement
+    stage: Stage
+    stage_changed_at: datetime  # when it entered this stage (its creation time until first moved)
     created_at: datetime
+
+
+class StageUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stage: Stage
+
+
+class StageChange(BaseModel):
+    id: UUID
+    lead_id: UUID
+    from_stage: Stage
+    to_stage: Stage
+    changed_by: UUID | None  # a member's user id; null if the account has since been deleted
+    changed_at: datetime
 
 
 class LeadPage(BaseModel):
@@ -54,6 +78,14 @@ class LeadQuery(BaseModel):
 
 class LeadStore(Protocol):
     def list_leads(self, user: UUID, business: UUID, query: LeadQuery) -> LeadPage: ...
+
+    def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
+        """Raises NotFound for a non-member and for a lead that is not in the business."""
+        ...
+
+    def stage_history(self, user: UUID, business: UUID, lead: UUID) -> list[StageChange]:
+        """Newest change first, at most MAX_STAGE_HISTORY. Same NotFound rules as move_lead."""
+        ...
 
 
 def get_lead_store(request: Request) -> LeadStore:
@@ -91,3 +123,22 @@ def list_leads(
     last in either direction. Names, companies and emails sort case-insensitively.
     """
     return store.list_leads(user.id, business_id, query)
+
+
+@router.patch("/{lead_id}/stage", summary="Move a lead to a pipeline stage")
+def move_lead(
+    lead_id: UUID, business_id: UUID, body: StageUpdate, user: CurrentUser, store: Store
+) -> Lead:
+    """Any member may move a lead to any stage: `new`, `contacted`, `qualified`, `proposal`,
+    `won` or `lost`. The change is recorded with who made it and when. Moving a lead to the stage
+    it is already in is allowed and records nothing.
+    """
+    return store.move_lead(user.id, business_id, lead_id, body.stage)
+
+
+@router.get("/{lead_id}/stage-history", summary="A lead's stage changes")
+def stage_history(
+    lead_id: UUID, business_id: UUID, user: CurrentUser, store: Store
+) -> list[StageChange]:
+    """Newest first, up to the latest 200 changes. Members only."""
+    return store.stage_history(user.id, business_id, lead_id)

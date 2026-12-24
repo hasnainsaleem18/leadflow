@@ -113,6 +113,8 @@ describe("listLeads", () => {
     source: "form",
     duplicate_of: null,
     consented_at: null,
+    stage: "contacted",
+    stage_changed_at: "2026-12-02T09:00:00Z",
     created_at: "2026-12-01T10:00:00Z",
   };
 
@@ -130,7 +132,13 @@ describe("listLeads", () => {
     expect(url).toBe(`http://api.test/businesses/${BUSINESS}/leads?page=2&page_size=10&sort=name&order=asc`);
     expect(auth).toBe("Bearer tok");
     expect(page).toMatchObject({ page: 2, pageSize: 10, total: 11, hasMore: false });
-    expect(page.items[0]).toMatchObject({ name: "Sam", email: "sam@example.com", duplicateOf: null });
+    expect(page.items[0]).toMatchObject({
+      name: "Sam",
+      email: "sam@example.com",
+      duplicateOf: null,
+      stage: "contacted",
+      stageChangedAt: "2026-12-02T09:00:00Z",
+    });
   });
 
   it("refuses an id that is not a UUID before calling the API", async () => {
@@ -146,6 +154,9 @@ describe("listLeads", () => {
   it.each([
     ["a missing list", { page: 1, page_size: 1, total: 0, has_more: false }],
     ["a lead with an unknown source", { items: [{ ...wire, source: "magic" }], page: 1, page_size: 1, total: 1, has_more: false }],
+    ["a lead with an unknown stage", { items: [{ ...wire, stage: "archived" }], page: 1, page_size: 1, total: 1, has_more: false }],
+    ["a lead with no stage", { items: [{ ...wire, stage: undefined }], page: 1, page_size: 1, total: 1, has_more: false }],
+    ["a lead with no stage time", { items: [{ ...wire, stage_changed_at: null }], page: 1, page_size: 1, total: 1, has_more: false }],
     ["a lead with a numeric name", { items: [{ ...wire, name: 5 }], page: 1, page_size: 1, total: 1, has_more: false }],
     ["a non-numeric total", { items: [], page: 1, page_size: 1, total: "1", has_more: false }],
   ])("rejects %s", async (_label, body) => {

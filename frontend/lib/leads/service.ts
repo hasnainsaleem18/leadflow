@@ -1,5 +1,5 @@
 /** Lead table screen logic, kept apart from Next.js so it can be tested with a fake API. */
-import { ApiError, type Business, type LeadPage, type LeadQuery } from "@/lib/api";
+import { ApiError, type Business, type LeadPage, type LeadQuery, type LeadStage } from "@/lib/api";
 import { describeFailure } from "@/lib/businesses/service";
 
 export interface LeadsApi {
@@ -45,6 +45,26 @@ const SOURCE_LABELS = { manual: "Added by hand", form: "Capture form", import: "
 
 export function sourceLabel(source: keyof typeof SOURCE_LABELS): string {
   return SOURCE_LABELS[source];
+}
+
+const STAGE_LABELS: Record<LeadStage, string> = {
+  new: "New",
+  contacted: "Contacted",
+  qualified: "Qualified",
+  proposal: "Proposal sent",
+  won: "Won",
+  lost: "Lost",
+};
+
+export function stageLabel(stage: LeadStage): string {
+  return STAGE_LABELS[stage];
+}
+
+/** Won and lost stand out; the open stages stay quiet. The label always carries the meaning. */
+export function stageTone(stage: LeadStage): "default" | "destructive" | "outline" {
+  if (stage === "won") return "default";
+  if (stage === "lost") return "destructive";
+  return "outline";
 }
 
 /** "1-25 of 90", or "No leads" when there are none. */

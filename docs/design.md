@@ -387,3 +387,40 @@ Page: `/leads/<businessId>`, code in `frontend/app/leads/`, `frontend/components
 - **Known limits**: the table shows contact details and source only. Stage, score and notes arrive
   on later days, and rows do not link to a detail page until Day 19. Times are shown as UTC dates so
   the server and browser agree; per-user time zones are not handled.
+
+## Pipeline stages and stage history (Day 17)
+Migration `20261224000000_lead_stages.sql`; routes `PATCH /businesses/{id}/leads/{lead_id}/stage` and
+`GET /businesses/{id}/leads/{lead_id}/stage-history` in `leads.py`.
+
+- **Fixed stages, stored as text with a check.** `new`, `contacted`, `qualified`, `proposal`, `won`,
+  `lost`, in that order. Custom per-business stages are a real feature, but they would touch the
+  board, filters and analytics; a fixed list keeps those honest for now. Text plus a `check` (rather
+  than a Postgres enum) means adding a stage later is one small migration, not an enum rebuild. The
+  list is repeated in the API (`Stage`), the frontend (`LEAD_STAGES`) and the migration; the tests
+  fail if the API and database disagree.
+- **Any stage to any stage.** Small teams mis-click and change their minds, so there is no state
+  machine on the pipeline. The follow-up drafts on Day 36 do get one, because sending is not undoable.
+- **History is written by the database, not the application.** A `before update of stage` trigger
+  records `from`, `to`, `auth.uid()` and the time in the same transaction as the change, so no code
+  path (a future import, a script, a bug) can move a lead without leaving a trace, and a failed
+  change leaves no phantom history. The trigger only fires when the stage actually changes: moving a
+  lead to the stage it is in is a harmless 200 and records nothing.
+- **Nobody signed in can rewrite history.** `lead_stage_changes` grants `select` only to members
+  (row-level security, same `is_member` check as leads); there is no insert, update or delete grant.
+  Users also get `update (stage)` on leads and nothing new on `stage_changed_at`, which only the trigger
+  sets, and the insert grant is unchanged so a lead always starts in `new`. Tests cover each of these
+  against real Postgres, plus: a lead id from another business never works through your own business
+  (the foreign key is the pair `(business_id, lead_id)`), history disappears with its lead, and
+  deleting a user keeps the rows but forgets who (`changed_by` becomes null).
+- **Tenant isolation.** Both routes check membership first (non-members get the same 404 as a missing
+  business) and then look up the lead by business and id, so a lead id from elsewhere is a 404. They
+  are in the journey test's outsider sweep and 401 sweep.
+- **Race safety.** The move is one `update ... where stage is distinct from new` statement, so two
+  people moving the same lead at once each record a change from the stage they actually saw.
+- **What the history contains.** Stage, user id and time only. A note explaining the move belongs
+  with notes (Day 22), which will show moves and notes together on the timeline (Day 23). Responses are
+  capped at the latest 200 changes; a lead would need 200 deliberate moves to reach that.
+- **Known limits.** `changed_by` is a user id, not a name (the app has no profile names yet). There is
+  no screen to move a lead yet: the board (Day 18) and detail page (Day 19) add it, with a typed client
+  for these two routes. The table shows the stage but cannot sort or filter by it until Day 21.
+

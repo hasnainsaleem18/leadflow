@@ -40,7 +40,7 @@ from app.forms import (
     PublicForm,
     new_form_key,
 )
-from app.leads import Lead, LeadPage, LeadQuery
+from app.leads import MAX_STAGE_HISTORY, Lead, LeadPage, LeadQuery, Stage, StageChange
 
 REPEAT_WINDOW = timedelta(minutes=10)  # matches submit_lead() in the migrations
 
@@ -66,6 +66,7 @@ class InMemoryBusinessStore:
         self._invites: dict[UUID, _OpenInvite] = {}  # open invites only
         self._forms: dict[UUID, CaptureForm] = {}
         self.leads: dict[UUID, list[dict[str, Any]]] = {}  # test inspection only
+        self._stage_changes: dict[UUID, list[StageChange]] = {}  # by lead, oldest first
 
     def add_member(self, business: UUID, user: UUID, role: Role = "member") -> None:
         """Seed helper for tests that need a member without going through an invite."""
@@ -276,6 +277,34 @@ class InMemoryBusinessStore:
             has_more=query.offset + len(page) < len(rows),
         )
 
+    def _lead_row(self, user: UUID, business: UUID, lead: UUID) -> dict[str, Any]:
+        self._role(user, business)
+        for row in self.leads.get(business, []):
+            if row["id"] == lead:
+                return row
+        raise NotFound
+
+    def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
+        row = self._lead_row(user, business, lead)
+        if row["stage"] != stage:
+            now = datetime.now(UTC)
+            self._stage_changes.setdefault(lead, []).append(
+                StageChange(
+                    id=uuid4(),
+                    lead_id=lead,
+                    from_stage=row["stage"],
+                    to_stage=stage,
+                    changed_by=user,
+                    changed_at=now,
+                )
+            )
+            row["stage"], row["stage_changed_at"] = stage, now
+        return Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
+
+    def stage_history(self, user: UUID, business: UUID, lead: UUID) -> list[StageChange]:
+        self._lead_row(user, business, lead)
+        return list(reversed(self._stage_changes.get(lead, [])))[:MAX_STAGE_HISTORY]
+
     def _store_lead(self, business: UUID, lead: NewLead, consent_text: str | None) -> None:
         leads = self.leads.setdefault(business, [])
         now = datetime.now(UTC)
@@ -303,6 +332,8 @@ class InMemoryBusinessStore:
                 "id": uuid4(),
                 "duplicate_of": original,
                 "source": "form",
+                "stage": "new",
+                "stage_changed_at": now,
                 "created_at": now,
             }
         )
@@ -592,6 +623,11 @@ class PostgresBusinessStore:
             if outcome != "stored":
                 raise FormUnavailable
 
+    _LEAD_COLUMNS: LiteralString = (
+        "id, name, email, phone, company, message, source, duplicate_of, consented_at, "
+        "stage, stage_changed_at, created_at"
+    )
+
     _LEAD_ORDER: dict[str, LiteralString] = {
         "created_at": "created_at",
         "name": 'lower(name) collate "C"',
@@ -610,12 +646,14 @@ class PostgresBusinessStore:
             assert total_row is not None
             rows = db.execute(
                 sql.SQL(
-                    """select id, name, email, phone, company, message, source, duplicate_of,
-                              consented_at, created_at
-                       from public.leads where business_id = %s
+                    """select {columns} from public.leads where business_id = %s
                        order by {column} {direction} nulls last, id
                        limit %s offset %s"""
-                ).format(column=sql.SQL(column), direction=sql.SQL(direction)),
+                ).format(
+                    columns=sql.SQL(self._LEAD_COLUMNS),
+                    column=sql.SQL(column),
+                    direction=sql.SQL(direction),
+                ),
                 [business, query.page_size, query.offset],
             ).fetchall()
         items = [Lead(**row) for row in rows]
@@ -627,3 +665,42 @@ class PostgresBusinessStore:
             total=total,
             has_more=query.offset + len(items) < total,
         )
+
+    def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
+        # The history row is written by a database trigger, in the same transaction, so it
+        # cannot be skipped or forged. Row-level security limits both statements to the
+        # caller's businesses; the explicit membership check just gives non-members the 404.
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            query = sql.SQL(
+                """update public.leads set stage = %s
+                   where business_id = %s and id = %s and stage is distinct from %s
+                   returning {columns}"""
+            ).format(columns=sql.SQL(self._LEAD_COLUMNS))
+            row = db.execute(query, [stage, business, lead, stage]).fetchone()
+            if row is None:  # already in that stage, or no such lead
+                row = db.execute(
+                    sql.SQL(
+                        "select {columns} from public.leads where business_id = %s and id = %s"
+                    ).format(columns=sql.SQL(self._LEAD_COLUMNS)),
+                    [business, lead],
+                ).fetchone()
+            if row is None:
+                raise NotFound
+        return Lead(**row)
+
+    def stage_history(self, user: UUID, business: UUID, lead: UUID) -> list[StageChange]:
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            found = db.execute(
+                "select 1 from public.leads where business_id = %s and id = %s", [business, lead]
+            ).fetchone()
+            if found is None:
+                raise NotFound
+            rows = db.execute(
+                """select id, lead_id, from_stage, to_stage, changed_by, changed_at
+                   from public.lead_stage_changes where business_id = %s and lead_id = %s
+                   order by changed_at desc, seq desc limit %s""",
+                [business, lead, MAX_STAGE_HISTORY],
+            ).fetchall()
+        return [StageChange(**row) for row in rows]

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import type { Lead, LeadQuery, LeadSort } from "@/lib/api";
 import { leadQueryString, sortedBy } from "@/lib/leads/query";
-import { formatDate, sourceLabel } from "@/lib/leads/service";
+import { formatDate, sourceLabel, stageLabel, stageTone } from "@/lib/leads/service";
 
 const COLUMNS: { sort: LeadSort; label: string }[] = [
   { sort: "name", label: "Name" },
@@ -65,6 +65,9 @@ export function LeadTable({
               <SortHeader key={column.sort} businessId={businessId} query={query} column={column} />
             ))}
             <th scope="col" className="px-3 py-2 text-left font-medium">
+              Stage
+            </th>
+            <th scope="col" className="px-3 py-2 text-left font-medium">
               Source
             </th>
           </tr>
@@ -87,6 +90,9 @@ export function LeadTable({
               <td className="max-w-[14rem] break-all px-3 py-2">{lead.email ?? "-"}</td>
               <td className="whitespace-nowrap px-3 py-2">
                 <time dateTime={lead.createdAt}>{formatDate(lead.createdAt)}</time>
+              </td>
+              <td className="whitespace-nowrap px-3 py-2">
+                <Badge variant={stageTone(lead.stage)}>{stageLabel(lead.stage)}</Badge>
               </td>
               <td className="whitespace-nowrap px-3 py-2">{sourceLabel(lead.source)}</td>
             </tr>

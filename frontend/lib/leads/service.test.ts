@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { ApiError, type Business, type Lead, type LeadPage, type LeadQuery } from "@/lib/api";
+import { ApiError, LEAD_STAGES, type Business, type Lead, type LeadPage, type LeadQuery } from "@/lib/api";
 
 import { DEFAULT_QUERY } from "./query";
-import { formatDate, loadLeads, pageCount, rangeLabel, sourceLabel, type LeadsApi } from "./service";
+import {
+  formatDate,
+  loadLeads,
+  pageCount,
+  rangeLabel,
+  sourceLabel,
+  stageLabel,
+  stageTone,
+  type LeadsApi,
+} from "./service";
 
 const BUSINESS = "7b0c1c7e-6a52-4f55-9a3f-1f2a3b4c5d6e";
 const business: Business = { id: BUSINESS, name: "Acme", role: "member", createdAt: "x" };
@@ -19,6 +28,8 @@ function lead(n: number): Lead {
     source: "form",
     duplicateOf: null,
     consentedAt: null,
+    stage: "new",
+    stageChangedAt: "2026-12-01T10:00:00Z",
     createdAt: "2026-12-01T10:00:00Z",
   };
 }
@@ -108,5 +119,24 @@ describe("labels", () => {
     expect(sourceLabel("form")).toBe("Capture form");
     expect(formatDate("2026-12-31T23:30:00Z")).toBe("31 Dec 2026");
     expect(formatDate("not a date")).toBe("-");
+  });
+
+  it("labels every pipeline stage and highlights only won and lost", () => {
+    expect(LEAD_STAGES.map(stageLabel)).toEqual([
+      "New",
+      "Contacted",
+      "Qualified",
+      "Proposal sent",
+      "Won",
+      "Lost",
+    ]);
+    expect(LEAD_STAGES.map(stageTone)).toEqual([
+      "outline",
+      "outline",
+      "outline",
+      "outline",
+      "default",
+      "destructive",
+    ]);
   });
 });

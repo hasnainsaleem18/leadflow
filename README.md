@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) has started. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it, receive leads and see them in a sortable table. There are no stages, search, notes or lead detail pages yet.
+capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table with their pipeline stage, and move them between stages through the API. There is no board, search, notes or lead detail page yet, and no screen for moving a lead (that arrives with the board and detail page).
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -49,11 +49,16 @@ capture form, share a hosted or embedded page for it, receive leads and see them
   received date and source, sortable by clicking a column, paged 10/25/50/100 at a time, with
   repeat enquiries marked. The view is kept in the address bar so it can be bookmarked or shared.
   Any member can open it; lead text is shown as plain text only
+- Pipeline stages: every lead is in one of `new`, `contacted`, `qualified`, `proposal`, `won` or
+  `lost` (new leads start in `new`; a visitor cannot choose). Any member can move a lead to any stage
+  with `PATCH /businesses/{id}/leads/{lead_id}/stage`, and `GET .../stage-history` lists who moved it
+  and when, newest first. The history is written by the database itself and cannot be edited or
+  deleted by signed-in users. The lead table shows the stage as a badge
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Pipeline stages and board, lead detail page, search and filters, notes and CSV import
+- Board view by stage, lead detail page (with the stage history), search and filters, notes and CSV import
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
 - Reminders and analytics
@@ -136,6 +141,20 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 It answers `{"items": [...], "page": 1, "page_size": 10, "total": 42, "has_more": true}`. Someone who
 is not a member of that business gets a 404.
+
+To move a lead and read its history (the lead id comes from the list above):
+
+```bash
+curl -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"stage": "contacted"}' \
+  http://localhost:8000/businesses/<business-id>/leads/<lead-id>/stage
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/businesses/<business-id>/leads/<lead-id>/stage-history
+```
+
+The first answers with the updated lead; the second with a list such as
+`[{"from_stage": "new", "to_stage": "contacted", "changed_by": "<user id>", ...}]`. An unknown stage
+is a 422, and a lead that is not in that business is a 404. Apply the new migration first.
 
 To try duplicate detection, submit a lead, then another with the same email and a different message.
 `select name, message, duplicate_of from leads` shows the second pointing at the first.

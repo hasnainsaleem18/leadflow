@@ -19,6 +19,8 @@ function lead(overrides: Partial<Lead> = {}): Lead {
     source: "form",
     duplicateOf: null,
     consentedAt: null,
+    stage: "new",
+    stageChangedAt: "2026-12-01T10:00:00Z",
     createdAt: "2026-12-01T10:00:00Z",
     ...overrides,
   };
@@ -48,6 +50,17 @@ describe("LeadTable", () => {
     const html = render([lead({ phone: "+44 1234 567890" })]);
     expect(html).not.toContain("mailto:");
     expect(html).not.toContain("tel:");
+  });
+
+  it("shows each lead's pipeline stage as text", () => {
+    const html = render([
+      lead({ id: "a", stage: "new" }),
+      lead({ id: "b", stage: "proposal" }),
+      lead({ id: "c", stage: "won" }),
+      lead({ id: "d", stage: "lost" }),
+    ]);
+    expect(html).toContain(">Stage<");
+    for (const label of ["New", "Proposal sent", "Won", "Lost"]) expect(html).toContain(`>${label}<`);
   });
 
   it("marks repeat enquiries", () => {

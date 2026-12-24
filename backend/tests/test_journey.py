@@ -119,6 +119,8 @@ def routes_for(
         ("POST", f"{base}/form/rotate-key", {}),
         ("GET", f"{base}/leads", {}),
         ("GET", f"{base}/leads", {"params": {"sort": "name", "order": "asc", "page_size": 100}}),
+        ("PATCH", f"{base}/leads/{uuid4()}/stage", {"json": {"stage": "won"}}),
+        ("GET", f"{base}/leads/{uuid4()}/stage-history", {}),
     ]
 
 
@@ -242,6 +244,8 @@ def test_no_route_works_without_a_valid_sign_in_except_the_public_ones(api: Api)
         ("GET", f"{base}/form"),
         ("PATCH", f"{base}/form"),
         ("POST", f"{base}/form/rotate-key"),
+        ("PATCH", f"{base}/leads/{uuid4()}/stage"),
+        ("GET", f"{base}/leads/{uuid4()}/stage-history"),
         ("POST", "/invites/accept"),
     ]
     bad_credentials: list[dict[str, str]] = [
@@ -301,6 +305,9 @@ def test_the_openapi_document_lists_every_route_the_journeys_use(api: Api) -> No
         "/businesses/{business_id}/invites",
         "/businesses/{business_id}/form",
         "/businesses/{business_id}/form/rotate-key",
+        "/businesses/{business_id}/leads",
+        "/businesses/{business_id}/leads/{lead_id}/stage",
+        "/businesses/{business_id}/leads/{lead_id}/stage-history",
         "/invites/accept",
         "/public/forms/{public_key}",
         "/public/forms/{public_key}/leads",
