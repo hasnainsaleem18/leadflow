@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { signOutAction } from "@/app/actions";
 import { Button } from "@/components/ui/button";
 
-export type DashboardSection = "leads" | "form" | "team";
+export type DashboardSection = "leads" | "board" | "form" | "team";
 
 /**
  * The frame around signed-in business pages: a header with the business, its sections and
@@ -17,6 +17,7 @@ export function DashboardShell({
   role,
   active,
   email,
+  wide = false,
   children,
 }: {
   businessId: string;
@@ -24,10 +25,13 @@ export function DashboardShell({
   role: "owner" | "member";
   active: DashboardSection;
   email: string | null | undefined;
+  /** Use the full window width, for pages such as the board that need more than a column. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const links: { key: DashboardSection; label: string; href: string }[] = [
     { key: "leads", label: "Leads", href: `/leads/${businessId}` },
+    { key: "board", label: "Board", href: `/board/${businessId}` },
     { key: "form", label: "Capture form", href: `/forms/${businessId}` },
     ...(role === "owner"
       ? [{ key: "team" as const, label: "Team", href: `/team/${businessId}` }]
@@ -65,7 +69,7 @@ export function DashboardShell({
           </form>
         </div>
       </header>
-      <main className="mx-auto max-w-5xl p-4">{children}</main>
+      <main className={`mx-auto p-4 ${wide ? "max-w-[96rem]" : "max-w-5xl"}`}>{children}</main>
     </div>
   );
 }
