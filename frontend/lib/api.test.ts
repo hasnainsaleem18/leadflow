@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createBusiness, getHealth, listBusinesses, listLeads } from "./api";
+import { createBusiness, getBoard, getHealth, listBusinesses, listLeads, moveLead } from "./api";
 
 const reply = (body: string, status = 200): typeof fetch => {
   return async () => new Response(body, { status });
@@ -171,5 +171,80 @@ describe("listLeads", () => {
     await expect(listLeads("tok", BUSINESS, QUERY, { fetchImpl: reply(body, 404) })).rejects.toMatchObject({
       status: 404,
     });
+  });
+});
+
+describe("getBoard and moveLead", () => {
+  const BUSINESS = "7b0c1c7e-6a52-4f55-9a3f-1f2a3b4c5d6e";
+  const LEAD = "0b5e2c1a-3d4f-4a6b-8c7d-9e0f1a2b3c4d";
+  const STAGES = ["new", "contacted", "qualified", "proposal", "won", "lost"];
+  const wire = {
+    id: LEAD,
+    name: "Sam",
+    email: null,
+    phone: null,
+    company: null,
+    message: null,
+    source: "form",
+    duplicate_of: null,
+    consented_at: null,
+    stage: "new",
+    stage_changed_at: "2026-12-02T09:00:00Z",
+    created_at: "2026-12-01T10:00:00Z",
+  };
+  const columns = (overrides: Record<string, unknown> = {}) =>
+    STAGES.map((stage) => ({
+      stage,
+      total: stage === "new" ? 1 : 0,
+      items: stage === "new" ? [wire] : [],
+      has_more: false,
+      ...(overrides[stage] as object | undefined),
+    }));
+
+  it("asks for a capped board and parses every column", async () => {
+    const { options, calls } = recorder({ columns: columns() });
+    const board = await getBoard("tok", BUSINESS, 7, options);
+    expect(calls[0]?.url).toBe(`http://api.test/businesses/${BUSINESS}/leads/board?per_stage=7`);
+    expect(board.columns.map((c) => c.stage)).toEqual(STAGES);
+    expect(board.columns[0]).toMatchObject({ total: 1, hasMore: false });
+    expect(board.columns[0]?.items[0]).toMatchObject({ id: LEAD, stage: "new", stageChangedAt: wire.stage_changed_at });
+  });
+
+  it.each([
+    ["too few columns", { columns: columns().slice(0, 5) }],
+    ["columns out of order", { columns: [...columns()].reverse() }],
+    ["no columns", {}],
+    ["a lead in the wrong column", { columns: columns({ won: { total: 1, items: [wire] } }) }],
+    ["a bad total", { columns: columns({ new: { total: "1" } }) }],
+    ["a bad lead", { columns: columns({ new: { items: [{ ...wire, stage: "archived" }] } }) }],
+  ])("refuses a board with %s", async (_name, body) => {
+    const { options } = recorder(body);
+    await expect(getBoard("tok", BUSINESS, 20, options)).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
+  it("refuses a business id that is not a UUID before any request", async () => {
+    const { options, calls } = recorder({ columns: columns() });
+    await expect(getBoard("tok", "../x", 20, options)).rejects.toMatchObject({ status: 404 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("moves a lead with a PATCH and returns it", async () => {
+    const { options, calls } = recorder({ ...wire, stage: "won" });
+    const moved = await moveLead("tok", BUSINESS, LEAD, "won", options);
+    expect(calls[0]?.url).toBe(`http://api.test/businesses/${BUSINESS}/leads/${LEAD}/stage`);
+    expect(calls[0]?.init.method).toBe("PATCH");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ stage: "won" });
+    expect(moved.stage).toBe("won");
+  });
+
+  it("refuses a lead id that is not a UUID before any request", async () => {
+    const { options, calls } = recorder(wire);
+    await expect(moveLead("tok", BUSINESS, "1/../../x", "won", options)).rejects.toMatchObject({ status: 404 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("passes the API's refusal through", async () => {
+    const { options } = recorder({ error: { code: "not_found", message: "Not found." } }, 404);
+    await expect(moveLead("tok", BUSINESS, LEAD, "won", options)).rejects.toMatchObject({ status: 404 });
   });
 });

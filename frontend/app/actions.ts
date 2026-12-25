@@ -13,6 +13,8 @@ import { safeNextPath } from "@/lib/auth/validation";
 import { businessApi } from "@/lib/businesses/api";
 import { handleCreateBusiness, type OnboardingState } from "@/lib/businesses/service";
 import { formApi } from "@/lib/forms/api";
+import { boardApi } from "@/lib/leads/api";
+import { handleMoveLead, type MoveState } from "@/lib/leads/board";
 import { handleRotateKey, handleSaveForm, type FormSettingsState } from "@/lib/forms/service";
 import { inviteApi } from "@/lib/invites/api";
 import {
@@ -121,5 +123,22 @@ export async function rotateKeyAction(
   if (!user) redirect("/sign-in?next=%2Fdashboard");
   const state = await handleRotateKey(formApi(user.accessToken), businessId, data);
   if (state.status === "saved") revalidatePath(`/forms/${businessId}`);
+  return state;
+}
+
+export async function moveLeadAction(
+  businessId: string,
+  leadId: string,
+  _prev: MoveState,
+  data: FormData,
+): Promise<MoveState> {
+  const user = await getSignedInUser();
+  if (!user) redirect(`/sign-in?next=${encodeURIComponent(`/board/${businessId}`)}`);
+  // The API decides whether this user may move this lead; it answers 404 for anyone else's.
+  const state = await handleMoveLead(boardApi(user.accessToken), businessId, leadId, data);
+  if (state.status === "done") {
+    revalidatePath(`/board/${businessId}`);
+    revalidatePath(`/leads/${businessId}`);
+  }
   return state;
 }

@@ -25,6 +25,8 @@ STAGES: tuple[Stage, ...] = get_args(Stage)  # pipeline order, first to last
 MAX_STAGE_HISTORY = 200
 MAX_PAGE_SIZE = 100
 MAX_PAGE = 10_000
+DEFAULT_BOARD_PER_STAGE = 20
+MAX_BOARD_PER_STAGE = 50
 
 
 class Lead(BaseModel):
@@ -65,6 +67,17 @@ class LeadPage(BaseModel):
     has_more: bool
 
 
+class BoardColumn(BaseModel):
+    stage: Stage
+    total: int  # every lead of the business in this stage, not just the ones returned
+    items: list[Lead]  # the ones that entered the stage most recently, newest first
+    has_more: bool
+
+
+class Board(BaseModel):
+    columns: list[BoardColumn]  # always one per stage, in pipeline order, even when empty
+
+
 class LeadQuery(BaseModel):
     page: int = 1
     page_size: int = 25
@@ -78,6 +91,10 @@ class LeadQuery(BaseModel):
 
 class LeadStore(Protocol):
     def list_leads(self, user: UUID, business: UUID, query: LeadQuery) -> LeadPage: ...
+
+    def board(self, user: UUID, business: UUID, per_stage: int) -> Board:
+        """One column per stage with its total and its `per_stage` most recent arrivals."""
+        ...
 
     def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
         """Raises NotFound for a non-member and for a lead that is not in the business."""
@@ -123,6 +140,20 @@ def list_leads(
     last in either direction. Names, companies and emails sort case-insensitively.
     """
     return store.list_leads(user.id, business_id, query)
+
+
+@router.get("/board", summary="Leads grouped by pipeline stage")
+def board(
+    business_id: UUID,
+    user: CurrentUser,
+    store: Store,
+    per_stage: Annotated[int, Query(ge=1, le=MAX_BOARD_PER_STAGE)] = DEFAULT_BOARD_PER_STAGE,
+) -> Board:
+    """Six columns, one per stage, always present and in pipeline order. Each has the total
+    number of leads in that stage and up to `per_stage` (1-50, default 20) of them, those that
+    entered the stage most recently first. Members only.
+    """
+    return store.board(user.id, business_id, per_stage)
 
 
 @router.patch("/{lead_id}/stage", summary="Move a lead to a pipeline stage")

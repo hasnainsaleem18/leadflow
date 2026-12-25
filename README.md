@@ -2,8 +2,8 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) has started. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table with their pipeline stage, and move them between stages through the API. There is no board, search, notes or lead detail page yet, and no screen for moving a lead (that arrives with the board and detail page).
+**Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) is under way. You can sign up, create your business, invite people to it, set up its
+capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. There is no lead detail page, search, notes or filters yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -54,11 +54,17 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   with `PATCH /businesses/{id}/leads/{lead_id}/stage`, and `GET .../stage-history` lists who moved it
   and when, newest first. The history is written by the database itself and cannot be edited or
   deleted by signed-in users. The lead table shows the stage as a badge
+- Board at `/board/<business>` (the Board link in the navigation): one column per stage, each with
+  its true lead count and its 20 most recent arrivals (a note says when a column is capped). Every
+  card has a stage menu and a Move button, so a lead moves with the keyboard and without drag and
+  drop; the board and the table both update. Any member can use it. `GET
+  /businesses/{id}/leads/board?per_stage=20` (1-50) is the API behind it
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Board view by stage, lead detail page (with the stage history), search and filters, notes and CSV import
+- Lead detail page (with the stage history), search and filters, notes and CSV import
+- Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
 - Reminders and analytics
@@ -155,6 +161,17 @@ curl -H "Authorization: Bearer $TOKEN" \
 The first answers with the updated lead; the second with a list such as
 `[{"from_stage": "new", "to_stage": "contacted", "changed_by": "<user id>", ...}]`. An unknown stage
 is a 422, and a lead that is not in that business is a 404. Apply the new migration first.
+
+To see the board, open **Board** in the navigation for your business, or call the API:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  'http://localhost:8000/businesses/<business-id>/leads/board?per_stage=5'
+```
+
+It answers `{"columns": [{"stage": "new", "total": 12, "items": [...], "has_more": true}, ...]}` with
+all six stages in pipeline order, even empty ones. Choose a stage on a card and press **Move**; the
+card jumps to its new column. No migration is needed for the board.
 
 To try duplicate detection, submit a lead, then another with the same email and a different message.
 `select name, message, duplicate_of from leads` shows the second pointing at the first.

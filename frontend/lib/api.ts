@@ -382,3 +382,68 @@ export async function listLeads(
   const path = `${businessPath(businessId)}/leads?${params}`;
   return parseLeadPage(await requestJson(path, { token, timeoutMs: 8000 }, options));
 }
+
+export interface BoardColumn {
+  stage: LeadStage;
+  /** Every lead of the business in this stage, not just the ones in `items`. */
+  total: number;
+  /** The leads that entered the stage most recently, newest first. */
+  items: Lead[];
+  hasMore: boolean;
+}
+
+/** One column per pipeline stage, always all of them and in pipeline order. */
+export interface Board {
+  columns: BoardColumn[];
+}
+
+function parseBoard(value: unknown): Board {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(raw.columns) || raw.columns.length !== LEAD_STAGES.length) return invalid();
+  const columns = raw.columns.map((entry, index): BoardColumn => {
+    const column = (entry ?? {}) as Record<string, unknown>;
+    // Columns must come in pipeline order, so the page never has to sort or fill gaps.
+    if (
+      column.stage !== LEAD_STAGES[index] ||
+      !Number.isInteger(column.total) ||
+      typeof column.has_more !== "boolean" ||
+      !Array.isArray(column.items)
+    ) {
+      return invalid();
+    }
+    const items = column.items.map(parseLead);
+    if (items.some((lead) => lead.stage !== column.stage)) return invalid();
+    return {
+      stage: column.stage as LeadStage,
+      total: column.total as number,
+      items,
+      hasMore: column.has_more,
+    };
+  });
+  return { columns };
+}
+
+/** Leads grouped by stage, up to `perStage` per column. Members only; anyone else gets a 404. */
+export async function getBoard(
+  token: string,
+  businessId: string,
+  perStage = 20,
+  options: ApiOptions = {},
+): Promise<Board> {
+  const path = `${businessPath(businessId)}/leads/board?per_stage=${perStage}`;
+  return parseBoard(await requestJson(path, { token, timeoutMs: 8000 }, options));
+}
+
+/** Moves a lead to a stage and returns it. Any member may; a lead of another business is a 404. */
+export async function moveLead(
+  token: string,
+  businessId: string,
+  leadId: string,
+  stage: LeadStage,
+  options: ApiOptions = {},
+): Promise<Lead> {
+  if (!isUuid(leadId)) throw new ApiError("not_found", "Not found.", 404);
+  const input = { method: "PATCH" as const, token, body: { stage }, timeoutMs: 10_000 };
+  const path = `${businessPath(businessId)}/leads/${leadId}/stage`;
+  return parseLead(await requestJson(path, input, options));
+}

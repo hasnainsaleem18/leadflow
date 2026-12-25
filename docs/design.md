@@ -421,6 +421,39 @@ Migration `20261224000000_lead_stages.sql`; routes `PATCH /businesses/{id}/leads
   with notes (Day 22), which will show moves and notes together on the timeline (Day 23). Responses are
   capped at the latest 200 changes; a lead would need 200 deliberate moves to reach that.
 - **Known limits.** `changed_by` is a user id, not a name (the app has no profile names yet). There is
-  no screen to move a lead yet: the board (Day 18) and detail page (Day 19) add it, with a typed client
-  for these two routes. The table shows the stage but cannot sort or filter by it until Day 21.
+  no detail page yet (Day 19); the board (Day 18) is the first screen that moves a lead. The table shows the stage but cannot sort or filter by it until Day 21.
 
+
+## Board view by stage (Day 18)
+
+`GET /businesses/{id}/leads/board?per_stage=20` and the page at `/board/<business>`.
+
+- **One request, always six columns.** The response has a column for every stage, in pipeline order,
+  even when empty, each with the stage's true `total`, up to `per_stage` leads (1-50, default 20) and
+  `has_more`. The page never sorts, groups or fills gaps, and the client refuses a board with missing,
+  reordered or mismatched columns rather than drawing something misleading.
+- **Capped on purpose.** A board that loads every lead of a busy business is slow and unusable, so each
+  column holds the leads that entered it most recently (`stage_changed_at desc`, then id) and says
+  "Showing the 20 most recent of 57" when capped. A single `row_number() over (partition by stage ...)`
+  query plus one grouped count keeps it at two queries however many leads there are; the
+  `(business_id, stage)` index from Day 17 serves both. Reaching the older cards is not possible
+  from the board yet; the stage filter on the table (Day 21) is the way in.
+- **Moving without drag and drop.** Each card has a stage menu and a Move button: a plain form that
+  works from the keyboard and screen readers, and that needs no pointer-event code to get right.
+  Dragging can be layered on later without changing the API. The control calls the existing
+  `PATCH .../stage` route through a server action, so the rules (members only, any stage to any stage,
+  history written by the database) are the ones already tested; the action re-reads the session and
+  revalidates both the board and the table.
+- **Cards show little.** Name, company, email or phone, "in this stage since" and a repeat-enquiry mark.
+  The enquiry message stays off the board (it can be long and is for the detail page, Day 19). All lead
+  text is rendered as plain text and nothing from a lead becomes a link, as in the table.
+- **Tenant isolation.** The route checks membership first, so an outsider, a removed member and a
+  made-up business all get the same 404, and the query is also bounded by row-level security. It is in
+  the journey test's outsider and sign-in sweeps and in its list of expected routes. `/board` is a
+  protected page prefix in the proxy and in `decideRoute`.
+- **Route order.** `board` is a fixed path under `/leads`; no route takes a bare lead id there, so
+  it cannot be mistaken for one (a test moves a lead after calling the board to confirm).
+- **Known limits.** Two people viewing the board see each other's moves only after a reload (there is
+  no live update); a lead moved by someone else since you loaded the page is moved from whatever stage
+  it is in, which is the intended last-writer-wins behaviour for this product. Columns scroll
+  sideways below about 1150px wide rather than stacking.

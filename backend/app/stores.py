@@ -40,7 +40,17 @@ from app.forms import (
     PublicForm,
     new_form_key,
 )
-from app.leads import MAX_STAGE_HISTORY, Lead, LeadPage, LeadQuery, Stage, StageChange
+from app.leads import (
+    MAX_STAGE_HISTORY,
+    STAGES,
+    Board,
+    BoardColumn,
+    Lead,
+    LeadPage,
+    LeadQuery,
+    Stage,
+    StageChange,
+)
 
 REPEAT_WINDOW = timedelta(minutes=10)  # matches submit_lead() in the migrations
 
@@ -276,6 +286,27 @@ class InMemoryBusinessStore:
             total=len(rows),
             has_more=query.offset + len(page) < len(rows),
         )
+
+    def board(self, user: UUID, business: UUID, per_stage: int) -> Board:
+        self._role(user, business)
+        rows = [
+            Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
+            for row in self.leads.get(business, [])
+        ]
+        columns = []
+        for stage in STAGES:
+            inside = [lead for lead in rows if lead.stage == stage]
+            inside.sort(key=lambda lead: lead.id)  # stable tie-break, as in the database
+            inside.sort(key=lambda lead: lead.stage_changed_at, reverse=True)
+            columns.append(
+                BoardColumn(
+                    stage=stage,
+                    total=len(inside),
+                    items=inside[:per_stage],
+                    has_more=len(inside) > per_stage,
+                )
+            )
+        return Board(columns=columns)
 
     def _lead_row(self, user: UUID, business: UUID, lead: UUID) -> dict[str, Any]:
         self._role(user, business)
@@ -665,6 +696,38 @@ class PostgresBusinessStore:
             total=total,
             has_more=query.offset + len(items) < total,
         )
+
+    def board(self, user: UUID, business: UUID, per_stage: int) -> Board:
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            counts = db.execute(
+                """select stage, count(*) as total from public.leads
+                   where business_id = %s group by stage""",
+                [business],
+            ).fetchall()
+            rows = db.execute(
+                sql.SQL(
+                    """select {columns} from (
+                         select {columns},
+                                row_number() over (
+                                  partition by stage order by stage_changed_at desc, id
+                                ) as position
+                         from public.leads where business_id = %s
+                       ) ranked
+                       where position <= %s
+                       order by stage_changed_at desc, id"""
+                ).format(columns=sql.SQL(self._LEAD_COLUMNS)),
+                [business, per_stage],
+            ).fetchall()
+        totals = {row["stage"]: int(row["total"]) for row in counts}
+        columns = []
+        for stage in STAGES:
+            items = [Lead(**row) for row in rows if row["stage"] == stage]
+            total = totals.get(stage, 0)
+            columns.append(
+                BoardColumn(stage=stage, total=total, items=items, has_more=total > len(items))
+            )
+        return Board(columns=columns)
 
     def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
         # The history row is written by a database trigger, in the same transaction, so it
