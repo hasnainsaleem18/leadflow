@@ -457,3 +457,18 @@ Migration `20261224000000_lead_stages.sql`; routes `PATCH /businesses/{id}/leads
   no live update); a lead moved by someone else since you loaded the page is moved from whatever stage
   it is in, which is the intended last-writer-wins behaviour for this product. Columns scroll
   sideways below about 1150px wide rather than stacking.
+
+## Lead detail (Day 19)
+- **One read route, no new table.** `GET /businesses/{id}/leads/{lead_id}` returns the same `Lead`
+  shape as the list, so the table, board and detail views cannot disagree about a field. It reuses
+  the membership check and row-level security of the other lead routes; a non-member, an unknown
+  lead and a lead belonging to another business all get the same 404, so ids cannot be probed.
+- **Route order matters.** `/leads/board` is declared before `/leads/{lead_id}`; a test keeps it so.
+- **Lead text is untrusted.** The message, name and company are rendered as text by React (escaped),
+  with CSS keeping line breaks. Emails and phone numbers are not turned into `mailto:` or `tel:`
+  links, and a test feeds markup through every field.
+- **Account ids stay server-side.** The history API returns who moved a lead as an id. The page
+  turns it into "You", "A teammate" or "A former team member" before rendering, so another
+  member's id never reaches the browser.
+- **Known limit:** the history shows the latest 200 changes (the API cap). Editing, archiving and
+  notes arrive on days 22-24.

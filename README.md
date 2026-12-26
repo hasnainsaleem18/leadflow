@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) is under way. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. There is no lead detail page, search, notes or filters yet.
+capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. There is no search, notes or filters yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -59,11 +59,16 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   card has a stage menu and a Move button, so a lead moves with the keyboard and without drag and
   drop; the board and the table both update. Any member can use it. `GET
   /businesses/{id}/leads/board?per_stage=20` (1-50) is the API behind it
+- Lead detail at `/leads/<business>/<lead>` (click a name in the table or on the board): every
+  field, the message as plain text (line breaks kept, nothing clickable), when and how the lead
+  arrived, the consent record, a stage menu and the stage history, newest first. People in the history
+  are shown as "You" or "A teammate", never by account id. `GET /businesses/{id}/leads/{lead_id}` is
+  the API behind it; a lead of another business is a 404
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Lead detail page (with the stage history), search and filters, notes and CSV import
+- Search and filters, notes and CSV import
 - Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
@@ -161,6 +166,15 @@ curl -H "Authorization: Bearer $TOKEN" \
 The first answers with the updated lead; the second with a list such as
 `[{"from_stage": "new", "to_stage": "contacted", "changed_by": "<user id>", ...}]`. An unknown stage
 is a 422, and a lead that is not in that business is a 404. Apply the new migration first.
+
+To read one lead:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/businesses/<business-id>/leads/<lead-id>
+```
+
+It answers with the lead (the same shape as a list item) or a 404. No migration is needed.
 
 To see the board, open **Board** in the navigation for your business, or call the API:
 
