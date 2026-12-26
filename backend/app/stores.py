@@ -315,6 +315,10 @@ class InMemoryBusinessStore:
                 return row
         raise NotFound
 
+    def get_lead(self, user: UUID, business: UUID, lead: UUID) -> Lead:
+        row = self._lead_row(user, business, lead)
+        return Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
+
     def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
         row = self._lead_row(user, business, lead)
         if row["stage"] != stage:
@@ -728,6 +732,19 @@ class PostgresBusinessStore:
                 BoardColumn(stage=stage, total=total, items=items, has_more=total > len(items))
             )
         return Board(columns=columns)
+
+    def get_lead(self, user: UUID, business: UUID, lead: UUID) -> Lead:
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            row = db.execute(
+                sql.SQL(
+                    "select {columns} from public.leads where business_id = %s and id = %s"
+                ).format(columns=sql.SQL(self._LEAD_COLUMNS)),
+                [business, lead],
+            ).fetchone()
+        if row is None:
+            raise NotFound
+        return Lead(**row)
 
     def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
         # The history row is written by a database trigger, in the same transaction, so it
