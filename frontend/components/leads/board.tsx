@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { MoveLeadForm } from "@/components/leads/move-lead-form";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -8,13 +10,15 @@ import { formatDate, stageLabel, stageTone } from "@/lib/leads/service";
 type MoveAction = (leadId: string, prev: MoveState, data: FormData) => Promise<MoveState>;
 
 /** Lead text is shown as plain text only: React escapes it, and nothing from a lead is a link. */
-function LeadCard({ lead, move }: { lead: Lead; move: MoveAction }) {
+function LeadCard({ businessId, lead, move }: { businessId: string; lead: Lead; move: MoveAction }) {
   return (
     <li>
       <Card className="grid gap-2 p-3 text-sm">
         <div className="min-w-0">
           <p className="break-words font-medium">
-            {lead.name}
+            <Link href={`/leads/${businessId}/${lead.id}`} className="underline-offset-4 hover:underline">
+              {lead.name}
+            </Link>
             {lead.duplicateOf && (
               <Badge variant="outline" className="ml-2">
                 Repeat enquiry
@@ -42,7 +46,15 @@ function LeadCard({ lead, move }: { lead: Lead; move: MoveAction }) {
 }
 
 /** Six columns side by side on wide screens, scrolling sideways on narrow ones. */
-export function BoardView({ board, move }: { board: Board; move: MoveAction }) {
+export function BoardView({
+  businessId,
+  board,
+  move,
+}: {
+  businessId: string;
+  board: Board;
+  move: MoveAction;
+}) {
   return (
     <div className="-mx-4 overflow-x-auto px-4 pb-2">
       <div className="grid min-w-[72rem] grid-cols-6 gap-3">
@@ -65,7 +77,7 @@ export function BoardView({ board, move }: { board: Board; move: MoveAction }) {
               ) : (
                 <ul className="grid gap-2">
                   {column.items.map((lead) => (
-                    <LeadCard key={lead.id} lead={lead} move={move} />
+                    <LeadCard key={lead.id} businessId={businessId} lead={lead} move={move} />
                   ))}
                 </ul>
               )}

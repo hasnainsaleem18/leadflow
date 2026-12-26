@@ -66,7 +66,7 @@ export default async function BoardPage({ params }: { params: Promise<{ business
             </div>
           </div>
         ) : (
-          <BoardView board={board} move={moveLeadAction.bind(null, business.id)} />
+          <BoardView businessId={business.id} board={board} move={moveLeadAction.bind(null, business.id)} />
         )}
       </div>
     </DashboardShell>

@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { createBusiness, getBoard, getHealth, listBusinesses, listLeads, moveLead } from "./api";
+import {
+  createBusiness,
+  getBoard,
+  getHealth,
+  getLead,
+  getStageHistory,
+  listBusinesses,
+  listLeads,
+  moveLead,
+} from "./api";
 
 const reply = (body: string, status = 200): typeof fetch => {
   return async () => new Response(body, { status });
@@ -246,5 +255,53 @@ describe("getBoard and moveLead", () => {
   it("passes the API's refusal through", async () => {
     const { options } = recorder({ error: { code: "not_found", message: "Not found." } }, 404);
     await expect(moveLead("tok", BUSINESS, LEAD, "won", options)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("reads one lead from its own path", async () => {
+    const { options, calls } = recorder(wire);
+    const lead = await getLead("tok", BUSINESS, LEAD, options);
+    expect(calls[0]?.url).toBe(`http://api.test/businesses/${BUSINESS}/leads/${LEAD}`);
+    expect(calls[0]?.init.method ?? "GET").toBe("GET");
+    expect(lead).toMatchObject({ id: LEAD, name: "Sam", stage: "new", duplicateOf: null });
+  });
+
+  it("refuses a bad lead id before any request, for the lead and its history", async () => {
+    const { options, calls } = recorder(wire);
+    await expect(getLead("tok", BUSINESS, "../x", options)).rejects.toMatchObject({ status: 404 });
+    await expect(getStageHistory("tok", BUSINESS, "../x", options)).rejects.toMatchObject({ status: 404 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("rejects a lead with an unknown stage", async () => {
+    const { options } = recorder({ ...wire, stage: "archived" });
+    await expect(getLead("tok", BUSINESS, LEAD, options)).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
+  it("parses the stage history, including a deleted member", async () => {
+    const change = {
+      id: "c1",
+      lead_id: LEAD,
+      from_stage: "new",
+      to_stage: "contacted",
+      changed_by: null,
+      changed_at: "2026-12-02T09:00:00Z",
+    };
+    const { options, calls } = recorder([change]);
+    const history = await getStageHistory("tok", BUSINESS, LEAD, options);
+    expect(calls[0]?.url).toBe(`http://api.test/businesses/${BUSINESS}/leads/${LEAD}/stage-history`);
+    expect(history).toEqual([
+      { id: "c1", leadId: LEAD, fromStage: "new", toStage: "contacted", changedBy: null, changedAt: "2026-12-02T09:00:00Z" },
+    ]);
+  });
+
+  it.each([
+    ["not a list", { items: [] }],
+    ["an unknown stage", [{ id: "c", lead_id: "l", from_stage: "new", to_stage: "gone", changed_at: "x" }]],
+    ["a missing time", [{ id: "c", lead_id: "l", from_stage: "new", to_stage: "won" }]],
+  ])("rejects a history that is %s", async (_label, body) => {
+    const { options } = recorder(body);
+    await expect(getStageHistory("tok", BUSINESS, LEAD, options)).rejects.toMatchObject({
+      code: "invalid_response",
+    });
   });
 });

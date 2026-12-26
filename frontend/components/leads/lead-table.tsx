@@ -76,7 +76,12 @@ export function LeadTable({
           {leads.map((lead) => (
             <tr key={lead.id} className="border-t align-top">
               <th scope="row" className="max-w-[14rem] break-words px-3 py-2 text-left font-medium">
-                {lead.name}
+                <Link
+                  href={`/leads/${businessId}/${lead.id}`}
+                  className="underline-offset-4 hover:underline"
+                >
+                  {lead.name}
+                </Link>
                 {lead.duplicateOf && (
                   <Badge variant="outline" className="ml-2">
                     Repeat enquiry

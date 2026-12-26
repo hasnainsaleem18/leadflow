@@ -35,6 +35,8 @@ export async function createSupabase() {
 }
 
 export interface SignedInUser {
+  /** Used only to label a person's own actions as "You"; it is not a credential. */
+  id: string;
   email: string | null;
   /** Sent to the LeadFlow API, which verifies it itself. Never pass it to the browser or logs. */
   accessToken: string;
@@ -48,7 +50,7 @@ export async function getSignedInUser(): Promise<SignedInUser | null> {
   if (!data.user) return null;
   const { data: stored } = await supabase.auth.getSession();
   if (!stored.session) return null;
-  return { email: data.user.email ?? null, accessToken: stored.session.access_token };
+  return { id: data.user.id, email: data.user.email ?? null, accessToken: stored.session.access_token };
 }
 
 export async function createAuthClient(): Promise<AuthClient | null> {

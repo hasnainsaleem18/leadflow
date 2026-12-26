@@ -447,3 +447,62 @@ export async function moveLead(
   const path = `${businessPath(businessId)}/leads/${leadId}/stage`;
   return parseLead(await requestJson(path, input, options));
 }
+
+/** One recorded move of a lead between stages. */
+export interface StageChange {
+  id: string;
+  leadId: string;
+  fromStage: LeadStage;
+  toStage: LeadStage;
+  /** The member who made the move; null once that account has been deleted. */
+  changedBy: string | null;
+  changedAt: string;
+}
+
+function parseStageChange(value: unknown): StageChange {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const { id, lead_id: leadId, from_stage: from, to_stage: to, changed_at: changedAt } = raw;
+  if (
+    typeof id !== "string" ||
+    typeof leadId !== "string" ||
+    typeof changedAt !== "string" ||
+    !LEAD_STAGES.includes(from as LeadStage) ||
+    !LEAD_STAGES.includes(to as LeadStage)
+  ) {
+    return invalid();
+  }
+  return {
+    id,
+    leadId,
+    fromStage: from as LeadStage,
+    toStage: to as LeadStage,
+    changedBy: nullableString(raw.changed_by),
+    changedAt,
+  };
+}
+
+/** One lead. Members only; a lead of another business, or a missing one, is a 404. */
+export async function getLead(
+  token: string,
+  businessId: string,
+  leadId: string,
+  options: ApiOptions = {},
+): Promise<Lead> {
+  if (!isUuid(leadId)) throw new ApiError("not_found", "Not found.", 404);
+  const path = `${businessPath(businessId)}/leads/${leadId}`;
+  return parseLead(await requestJson(path, { token, timeoutMs: 8000 }, options));
+}
+
+/** A lead's stage changes, newest first. Same 404 rules as `getLead`. */
+export async function getStageHistory(
+  token: string,
+  businessId: string,
+  leadId: string,
+  options: ApiOptions = {},
+): Promise<StageChange[]> {
+  if (!isUuid(leadId)) throw new ApiError("not_found", "Not found.", 404);
+  const path = `${businessPath(businessId)}/leads/${leadId}/stage-history`;
+  const body = await requestJson(path, { token, timeoutMs: 8000 }, options);
+  if (!Array.isArray(body)) return invalid();
+  return body.map(parseStageChange);
+}

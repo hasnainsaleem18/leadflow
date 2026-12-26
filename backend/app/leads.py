@@ -96,6 +96,10 @@ class LeadStore(Protocol):
         """One column per stage with its total and its `per_stage` most recent arrivals."""
         ...
 
+    def get_lead(self, user: UUID, business: UUID, lead: UUID) -> Lead:
+        """Raises NotFound for a non-member and for a lead that is not in the business."""
+        ...
+
     def move_lead(self, user: UUID, business: UUID, lead: UUID, stage: Stage) -> Lead:
         """Raises NotFound for a non-member and for a lead that is not in the business."""
         ...
@@ -154,6 +158,12 @@ def board(
     entered the stage most recently first. Members only.
     """
     return store.board(user.id, business_id, per_stage)
+
+
+@router.get("/{lead_id}", summary="Read one lead")
+def get_lead(lead_id: UUID, business_id: UUID, user: CurrentUser, store: Store) -> Lead:
+    """Members only. A lead of another business, or one that does not exist, is a 404."""
+    return store.get_lead(user.id, business_id, lead_id)
 
 
 @router.patch("/{lead_id}/stage", summary="Move a lead to a pipeline stage")
