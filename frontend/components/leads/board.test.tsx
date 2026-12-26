@@ -34,7 +34,7 @@ function board(byStage: Partial<Record<LeadStage, { items: Lead[]; total?: numbe
 }
 
 const move = async () => ({ status: "idle" as const });
-const render = (b: Board) => renderToStaticMarkup(<BoardView board={b} move={move} />);
+const render = (b: Board) => renderToStaticMarkup(<BoardView businessId="7b0c1c7e-6a52-4f55-9a3f-1f2a3b4c5d6e" board={b} move={move} />);
 
 describe("BoardView", () => {
   it("shows all six columns in pipeline order, even when empty", () => {

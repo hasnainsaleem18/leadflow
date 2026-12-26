@@ -139,6 +139,7 @@ export async function moveLeadAction(
   if (state.status === "done") {
     revalidatePath(`/board/${businessId}`);
     revalidatePath(`/leads/${businessId}`);
+    revalidatePath(`/leads/${businessId}/${leadId}`);
   }
   return state;
 }
