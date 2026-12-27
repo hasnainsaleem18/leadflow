@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_QUERY, leadQueryString, parseLeadQuery, sortedBy, withPage, withPageSize } from "./query";
+import { DEFAULT_QUERY, leadQueryString, parseLeadQuery, sortedBy, withPage, withPageSize, withSearch } from "./query";
 
 describe("parseLeadQuery", () => {
   it("uses the defaults when nothing is given", () => {
@@ -66,5 +66,45 @@ describe("sorting and paging", () => {
   it("never goes below page 1 and resets the page when the size changes", () => {
     expect(withPage(DEFAULT_QUERY, 0).page).toBe(1);
     expect(withPageSize({ ...DEFAULT_QUERY, page: 6 }, 50)).toMatchObject({ page: 1, pageSize: 50 });
+  });
+});
+
+describe("search text", () => {
+  it("is read, trimmed and kept in the address", () => {
+    expect(parseLeadQuery({ q: "  acme bakery " }).q).toBe("acme bakery");
+    expect(leadQueryString(parseLeadQuery({ q: "acme", page: "2" }))).toBe("?q=acme&page=2");
+  });
+
+  it("is absent when blank, so the default link stays clean", () => {
+    expect(parseLeadQuery({ q: "   " })).toEqual(DEFAULT_QUERY);
+    expect(leadQueryString(parseLeadQuery({ q: "" }))).toBe("");
+  });
+
+  it("is capped at 100 characters and control characters become spaces", () => {
+    expect(parseLeadQuery({ q: "x".repeat(500) }).q).toHaveLength(100);
+    expect(parseLeadQuery({ q: "a\u0000b\nc" }).q).toBe("a b c");
+  });
+
+  it("takes the first value when repeated", () => {
+    expect(parseLeadQuery({ q: ["one", "two"] }).q).toBe("one");
+  });
+
+  it("round-trips awkward text through the address", () => {
+    const q = "100% & more=1 #x";
+    const back = parseLeadQuery(Object.fromEntries(new URLSearchParams(leadQueryString({ ...DEFAULT_QUERY, q }))));
+    expect(back.q).toBe(q);
+  });
+
+  it("a new search goes back to page 1 and keeps sorting; clearing removes it", () => {
+    const start = { ...DEFAULT_QUERY, page: 4, sort: "name" as const, order: "asc" as const };
+    expect(withSearch(start, " bob ")).toEqual({ ...start, q: "bob", page: 1 });
+    expect(withSearch({ ...start, q: "bob" }, "")).toEqual({ ...start, page: 1 });
+  });
+
+  it("keeps the search when sorting or changing page", () => {
+    const query = { ...DEFAULT_QUERY, q: "bob" };
+    expect(sortedBy(query, "name").q).toBe("bob");
+    expect(withPage(query, 2).q).toBe("bob");
+    expect(withPageSize(query, 50).q).toBe("bob");
   });
 });

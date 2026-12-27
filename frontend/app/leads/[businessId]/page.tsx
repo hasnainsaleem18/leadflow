@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { DashboardShell } from "@/components/dashboard/shell";
+import { LeadSearch } from "@/components/leads/lead-search";
 import { LeadTable } from "@/components/leads/lead-table";
 import { Pagination } from "@/components/leads/pagination";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,7 @@ export default async function LeadsPage({
   }
 
   const { business, leads } = view;
+  const searching = Boolean(view.query.q);
   return (
     <DashboardShell
       businessId={business.id}
@@ -55,11 +57,21 @@ export default async function LeadsPage({
       <div className="grid gap-4">
         <div>
           <h1 className="text-xl font-semibold">Leads</h1>
-          <p className="text-sm text-muted-foreground">
-            {leads.total === 1 ? "1 lead" : `${leads.total} leads`} in total.
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {searching
+              ? `${leads.total === 1 ? "1 lead matches" : `${leads.total} leads match`} "${view.query.q}".`
+              : `${leads.total === 1 ? "1 lead" : `${leads.total} leads`} in total.`}
           </p>
         </div>
-        {leads.total === 0 ? (
+        {(leads.total > 0 || searching) && <LeadSearch businessId={business.id} query={view.query} />}
+        {leads.total === 0 && searching ? (
+          <div className="grid gap-2 rounded-md border border-dashed p-8 text-center">
+            <p className="font-medium">No leads match your search</p>
+            <p className="text-sm text-muted-foreground">
+              Check the spelling, or try part of a name, an email address, a company or a word from the message.
+            </p>
+          </div>
+        ) : leads.total === 0 ? (
           <div className="grid gap-2 rounded-md border border-dashed p-8 text-center">
             <p className="font-medium">No leads yet</p>
             <p className="text-sm text-muted-foreground">
