@@ -176,3 +176,98 @@ def test_repeat_enquiries_show_their_original(api: Api) -> None:
     items = listing(api, owner, business, order="asc").json()["items"]
     assert items[0]["duplicate_of"] is None
     assert items[1]["duplicate_of"] == items[0]["id"]
+
+
+# ---- search (Day 20) ----
+
+SEARCH_PEOPLE = [
+    ("Ana Ruiz", "ana@example.com", "Acme Bakery", "Need 100% organic flour"),
+    ("Ben Cole", "ben@sample.org", "Cole_Works", "Quote for a website"),
+    ("Cy Dunn", "cy@example.com", None, "Looking for a bakery partner"),
+    ("Di Ellis", "di@example.com", "Ellis & Sons", None),
+]
+
+
+def seed_search(api: Api, key: str) -> None:
+    for name, email, company, message in SEARCH_PEOPLE:
+        api.store.submit_lead(  # type: ignore[attr-defined]
+            key, NewLead(name=name, email=email, company=company, message=message)
+        )
+
+
+def found(api: Api, user: UUID, business: UUID, q: str, **params: Any) -> list[str]:
+    return sorted(names(listing(api, user, business, q=q, **params)))
+
+
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("ana", ["Ana Ruiz"]),  # name
+        ("SAMPLE.ORG", ["Ben Cole"]),  # email, ignoring case
+        ("bakery", ["Ana Ruiz", "Cy Dunn"]),  # company and message
+        ("website", ["Ben Cole"]),  # message
+        ("  bakery  ", ["Ana Ruiz", "Cy Dunn"]),  # trimmed
+        ("nothing matches this", []),
+    ],
+)
+def test_search_fields(api: Api, q: str, expected: list[str]) -> None:
+    owner, business, key = live(api)
+    seed_search(api, key)
+    assert found(api, owner, business, q) == expected
+
+
+@pytest.mark.parametrize("q", ["", "   "])
+def test_blank_search_means_no_search(api: Api, q: str) -> None:
+    owner, business, key = live(api)
+    seed_search(api, key)
+    assert len(found(api, owner, business, q)) == 4
+
+
+@pytest.mark.parametrize(
+    ("q", "expected"),
+    [
+        ("%", ["Ana Ruiz"]),  # only a literal percent sign
+        ("_", ["Ben Cole"]),  # only a literal underscore
+        ("100%", ["Ana Ruiz"]),
+        ("a_c", []),  # `_` is not "any one character"
+        ("\\", []),
+        ("'; drop table leads; --", []),
+        ("&", ["Di Ellis"]),
+    ],
+)
+def test_search_is_literal_text(api: Api, q: str, expected: list[str]) -> None:
+    owner, business, key = live(api)
+    seed_search(api, key)
+    assert found(api, owner, business, q) == expected
+
+
+def test_search_total_paging_and_sorting_follow_the_matches(api: Api) -> None:
+    owner, business, key = live(api)
+    seed_search(api, key)
+    body = listing(
+        api, owner, business, q="example.com", page_size=2, sort="name", order="asc"
+    ).json()
+    assert body["total"] == 3 and body["has_more"] is True
+    assert [x["name"] for x in body["items"]] == ["Ana Ruiz", "Cy Dunn"]
+    second = listing(
+        api, owner, business, q="example.com", page_size=2, page=2, sort="name", order="asc"
+    )
+    assert [x["name"] for x in second.json()["items"]] == ["Di Ellis"]
+
+
+def test_search_never_crosses_businesses(api: Api) -> None:
+    alice, alice_business, alice_key = live(api, "Alice Co")
+    bob, bob_business, bob_key = live(api, "Bob Co")
+    api.store.submit_lead(alice_key, NewLead(name="Secret Plan", email="a@example.com"))  # type: ignore[attr-defined]
+    api.store.submit_lead(bob_key, NewLead(name="Other", email="b@example.com"))  # type: ignore[attr-defined]
+    assert found(api, bob, bob_business, "secret") == []
+    assert found(api, alice, alice_business, "secret") == ["Secret Plan"]
+    assert listing(api, bob, alice_business, q="secret").status_code == 404
+
+
+def test_search_text_length_is_limited(api: Api) -> None:
+    owner, business, _ = live(api)
+    assert listing(api, owner, business, q="x" * 100).status_code == 200
+    too_long = listing(api, owner, business, q="x" * 101)
+    assert too_long.status_code == 422
+    assert too_long.json()["error"]["code"] == "validation_error"

@@ -25,6 +25,7 @@ STAGES: tuple[Stage, ...] = get_args(Stage)  # pipeline order, first to last
 MAX_STAGE_HISTORY = 200
 MAX_PAGE_SIZE = 100
 MAX_PAGE = 10_000
+MAX_SEARCH_LENGTH = 100
 DEFAULT_BOARD_PER_STAGE = 20
 MAX_BOARD_PER_STAGE = 50
 
@@ -83,6 +84,7 @@ class LeadQuery(BaseModel):
     page_size: int = 25
     sort: SortField = "created_at"
     order: SortOrder = "desc"
+    q: str | None = None  # search text, already trimmed; None means no search
 
     @property
     def offset(self) -> int:
@@ -124,8 +126,20 @@ def lead_query(
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 25,
     sort: SortField = "created_at",
     order: SortOrder = "desc",
+    q: Annotated[str | None, Query(max_length=MAX_SEARCH_LENGTH)] = None,
 ) -> LeadQuery:
-    return LeadQuery(page=page, page_size=page_size, sort=sort, order=order)
+    text = (q or "").strip()
+    return LeadQuery(page=page, page_size=page_size, sort=sort, order=order, q=text or None)
+
+
+def matches(lead: Lead, text: str) -> bool:
+    """Whether `text` appears in the lead's name, email, company or message, ignoring case."""
+    needle = text.casefold()
+    return any(
+        needle in field.casefold()
+        for field in (lead.name, lead.email, lead.company, lead.message)
+        if field
+    )
 
 
 router = APIRouter(prefix="/businesses/{business_id}/leads", tags=["leads"])
@@ -142,6 +156,10 @@ def list_leads(
 
     Sort by `created_at`, `name`, `company` or `email`; leads with no value for the field come
     last in either direction. Names, companies and emails sort case-insensitively.
+
+    `q` (up to 100 characters) keeps only leads whose name, email, company or message contains
+    that text, ignoring case. It is matched literally: `%`, `_` and `\\` have no special meaning.
+    `total` then counts the matches. Blank `q` means no search.
     """
     return store.list_leads(user.id, business_id, query)
 

@@ -1,6 +1,7 @@
 """Business stores: an in-memory fake for tests and a Postgres store that relies on RLS."""
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
@@ -50,6 +51,7 @@ from app.leads import (
     LeadQuery,
     Stage,
     StageChange,
+    matches,
 )
 
 REPEAT_WINDOW = timedelta(minutes=10)  # matches submit_lead() in the migrations
@@ -265,6 +267,8 @@ class InMemoryBusinessStore:
             Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
             for row in self.leads.get(business, [])
         ]
+        if query.q:
+            rows = [lead for lead in rows if matches(lead, query.q)]
 
         def value(lead: Lead) -> Any:
             found = getattr(lead, query.sort)
@@ -673,23 +677,36 @@ class PostgresBusinessStore:
     def list_leads(self, user: UUID, business: UUID, query: LeadQuery) -> LeadPage:
         column = self._LEAD_ORDER[query.sort]
         direction: LiteralString = "desc" if query.order == "desc" else "asc"
+        where: LiteralString = "business_id = %s"
+        args: list[Any] = [business]
+        if query.q:
+            # Literal, case-insensitive substring match: escape LIKE's own wildcards.
+            pattern = "%" + re.sub(r"([\\%_])", r"\\\1", query.q) + "%"
+            where += (
+                " and (name ilike %s or email ilike %s or company ilike %s or message ilike %s)"
+            )
+            args += [pattern] * 4
         with self._as_user(user) as db:
             self._role(db, user, business)
             total_row = db.execute(
-                "select count(*) as total from public.leads where business_id = %s", [business]
+                sql.SQL("select count(*) as total from public.leads where {where}").format(
+                    where=sql.SQL(where)
+                ),
+                args,
             ).fetchone()
             assert total_row is not None
             rows = db.execute(
                 sql.SQL(
-                    """select {columns} from public.leads where business_id = %s
+                    """select {columns} from public.leads where {where}
                        order by {column} {direction} nulls last, id
                        limit %s offset %s"""
                 ).format(
+                    where=sql.SQL(where),
                     columns=sql.SQL(self._LEAD_COLUMNS),
                     column=sql.SQL(column),
                     direction=sql.SQL(direction),
                 ),
-                [business, query.page_size, query.offset],
+                [*args, query.page_size, query.offset],
             ).fetchall()
         items = [Lead(**row) for row in rows]
         total = int(total_row["total"])
