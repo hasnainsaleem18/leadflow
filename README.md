@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) is under way. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. There is no search, notes or filters yet.
+capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message. There are no filters or notes yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -64,11 +64,17 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   arrived, the consent record, a stage menu and the stage history, newest first. People in the history
   are shown as "You" or "A teammate", never by account id. `GET /businesses/{id}/leads/{lead_id}` is
   the API behind it; a lead of another business is a 404
+- Search: a box above the lead table (and `q` on the list API, up to 100 characters) keeps only
+  leads whose name, email, company or message contains the text, ignoring case. The text is matched
+  literally (`%`, `_` and quotes are ordinary characters), the count, paging and sorting follow the
+  matches, and the search is kept in the address bar. It works with the keyboard and without
+  scripts, and says so when nothing matches
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Search and filters, notes and CSV import
+- Filters (stage, source, date), notes and CSV import
+- Faster search for very large businesses (today it scans one business's rows)
 - Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
 - Drafted follow-ups that a person approves before sending
