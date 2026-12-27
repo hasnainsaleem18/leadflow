@@ -303,6 +303,8 @@ export interface LeadQuery {
   pageSize: number;
   sort: LeadSort;
   order: SortOrder;
+  /** Search text (trimmed, at most 100 characters); absent or empty means no search. */
+  q?: string;
 }
 
 const SOURCES = ["manual", "form", "import", "api"] as const;
@@ -379,6 +381,7 @@ export async function listLeads(
     sort: query.sort,
     order: query.order,
   });
+  if (query.q) params.set("q", query.q);
   const path = `${businessPath(businessId)}/leads?${params}`;
   return parseLeadPage(await requestJson(path, { token, timeoutMs: 8000 }, options));
 }

@@ -127,6 +127,19 @@ describe("listLeads", () => {
     created_at: "2026-12-01T10:00:00Z",
   };
 
+  it("sends search text, encoded, only when there is some", async () => {
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ items: [], page: 1, page_size: 10, total: 0, has_more: false }));
+    };
+    const options = { fetchImpl, baseUrl: "http://api.test" };
+    await listLeads("tok", BUSINESS, { ...QUERY, q: "a&b=c 100%" }, options);
+    await listLeads("tok", BUSINESS, { ...QUERY, q: "" }, options);
+    expect(urls[0]).toContain("&q=a%26b%3Dc+100%25");
+    expect(urls[1]).not.toContain("q=");
+  });
+
   it("sends the query and parses the page", async () => {
     let url = "";
     let auth: string | undefined = "";

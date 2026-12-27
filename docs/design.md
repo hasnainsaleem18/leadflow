@@ -458,6 +458,30 @@ Migration `20261224000000_lead_stages.sql`; routes `PATCH /businesses/{id}/leads
   it is in, which is the intended last-writer-wins behaviour for this product. Columns scroll
   sideways below about 1150px wide rather than stacking.
 
+## Lead search (Day 20)
+Route: `GET /businesses/{id}/leads?q=...` on the existing list route; screen: search box on `/leads/<business>`.
+
+- **Problem:** find a lead from a half-remembered name, email, company or a word in the message.
+- **Choice: literal substring match (`ilike '%text%'`), no new table, extension or index.** It
+  needs no migration and behaves the same on the in-memory fake and Postgres (`casefold` versus
+  `ilike`). The same `LeadQuery`, count and ordering code is reused, so `total`, paging and sorting
+  always describe the matches, and tenant isolation is unchanged (the search is one more `and` on
+  a query already limited to the business and run as the signed-in user).
+- **Wildcards are escaped.** `%`, `_` and `\` in the caller's text are escaped before they reach
+  `ilike`, and the text always travels as a bound parameter, never as SQL. Tests search for each
+  of them and for a quote-and-semicolon string.
+- **Bounded input:** at most 100 characters (422 beyond that); the page trims it, turns control
+  characters into spaces and caps it, so a hand-edited link cannot send more. Blank means no search.
+- **Not searched:** phone numbers (they are stored in several formats; digit search comes with
+  filters) and notes (they arrive on Day 22).
+- **Screen:** a plain GET form, so it works by keyboard and without scripts; it carries sort and
+  page size and always returns to page 1. The text shown back is escaped by React like all lead text.
+- **Cost:** `ilike '%x%'` cannot use a normal index, so a search reads that business's rows. Fine
+  for the thousands of leads a small business has. If a tenant outgrows it, the next step is a
+  `pg_trgm` GIN index (add it in a migration first, change the query in a later release); a
+  full-text search would not suit names and email fragments.
+- **Known limit:** matching is on exact characters, so "Zoe" does not find "Zoë".
+
 ## Lead detail (Day 19)
 - **One read route, no new table.** `GET /businesses/{id}/leads/{lead_id}` returns the same `Lead`
   shape as the list, so the table, board and detail views cannot disagree about a field. It reuses
