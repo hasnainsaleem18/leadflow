@@ -44,7 +44,8 @@ def test_not_found_uses_error_shape() -> None:
 def test_method_not_allowed_keeps_allow_header() -> None:
     response = make_client().post("/health")
     assert response.status_code == 405
-    assert response.headers["Allow"] == "GET"
+    # Newer Starlette versions also allow HEAD wherever GET is allowed.
+    assert {m.strip() for m in response.headers["Allow"].split(",")} - {"HEAD"} == {"GET"}
 
 
 def test_validation_error_does_not_echo_input() -> None:
