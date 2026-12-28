@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) is under way. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message. There are no filters or notes yet.
+capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message, and filter them by stage, source and date received. There are no notes yet.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -69,11 +69,16 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   literally (`%`, `_` and quotes are ordinary characters), the count, paging and sorting follow the
   matches, and the search is kept in the address bar. It works with the keyboard and without
   scripts, and says so when nothing matches
+- Filters: a Filters panel beside the search box keeps only leads in the chosen stages and from the
+  chosen sources, and received between two dates (UTC days, both included). They combine with each
+  other, the search, sorting and paging, are kept in the address bar and work with the keyboard and
+  without scripts. The list API takes `stage` and `source` (repeat them for "either"),
+  `created_from` and `created_to` (`YYYY-MM-DD`); unknown values and a backwards range are a 422
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Filters (stage, source, date), notes and CSV import
+- Notes and CSV import; phone-number search
 - Faster search for very large businesses (today it scans one business's rows)
 - Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
@@ -172,6 +177,16 @@ curl -H "Authorization: Bearer $TOKEN" \
 The first answers with the updated lead; the second with a list such as
 `[{"from_stage": "new", "to_stage": "contacted", "changed_by": "<user id>", ...}]`. An unknown stage
 is a 422, and a lead that is not in that business is a 404. Apply the new migration first.
+
+To filter the list (any combination; repeat `stage` or `source` for "either"):
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:8000/businesses/<business-id>/leads?stage=new&stage=contacted&source=form&created_from=2026-12-01&created_to=2026-12-31"
+```
+
+`total` counts the leads that pass every filter. Dates are UTC days and both ends are included. No
+migration is needed.
 
 To read one lead:
 
