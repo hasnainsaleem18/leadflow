@@ -8,7 +8,7 @@ import { Pagination } from "@/components/leads/pagination";
 import { Button } from "@/components/ui/button";
 import { isUuid } from "@/lib/api";
 import { leadsApi } from "@/lib/leads/api";
-import { parseLeadQuery } from "@/lib/leads/query";
+import { hasFilters, parseLeadQuery } from "@/lib/leads/query";
 import { loadLeads } from "@/lib/leads/service";
 import { getSignedInUser } from "@/lib/supabase/server";
 
@@ -45,7 +45,11 @@ export default async function LeadsPage({
   }
 
   const { business, leads } = view;
-  const searching = Boolean(view.query.q);
+  const filtering = hasFilters(view.query);
+  const searching = Boolean(view.query.q) || filtering;
+  const matchText = view.query.q
+    ? `${filtering ? "your search and filters" : `"${view.query.q}"`}`
+    : "your filters";
   return (
     <DashboardShell
       businessId={business.id}
@@ -59,15 +63,18 @@ export default async function LeadsPage({
           <h1 className="text-xl font-semibold">Leads</h1>
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {searching
-              ? `${leads.total === 1 ? "1 lead matches" : `${leads.total} leads match`} "${view.query.q}".`
+              ? `${leads.total === 1 ? "1 lead matches" : `${leads.total} leads match`} ${matchText}.`
               : `${leads.total === 1 ? "1 lead" : `${leads.total} leads`} in total.`}
           </p>
         </div>
         {(leads.total > 0 || searching) && <LeadSearch businessId={business.id} query={view.query} />}
         {leads.total === 0 && searching ? (
           <div className="grid gap-2 rounded-md border border-dashed p-8 text-center">
-            <p className="font-medium">No leads match your search</p>
+            <p className="font-medium">{filtering ? "No leads match your search and filters" : "No leads match your search"}</p>
             <p className="text-sm text-muted-foreground">
+              {filtering
+                ? "Try fewer filters or a wider date range. "
+                : ""}
               Check the spelling, or try part of a name, an email address, a company or a word from the message.
             </p>
           </div>

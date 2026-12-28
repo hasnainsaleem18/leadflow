@@ -496,3 +496,33 @@ Route: `GET /businesses/{id}/leads?q=...` on the existing list route; screen: se
   member's id never reaches the browser.
 - **Known limit:** the history shows the latest 200 changes (the API cap). Editing, archiving and
   notes arrive on days 22-24.
+
+## Lead filters (Day 21)
+Route: `GET /businesses/{id}/leads?stage=...&source=...&created_from=...&created_to=...` on the existing list route; screen: a Filters panel in the search form on `/leads/<business>`.
+
+- **Problem:** narrow the list to "everything still new from the form this month" without reading it all.
+- **Choice: more `and` clauses on the one list query, no new endpoint, table or index.** Stage and
+  source use `= any(%s)` with a bound list; the dates are bound timestamps. `total`, paging and
+  sorting therefore describe what passes all filters and the search, and tenant isolation is
+  unchanged (the business and the signed-in user still limit the query first). The in-memory fake
+  uses the same rule (`keeps`) so the two stores cannot drift apart.
+- **Repeated parameters, not a comma list.** `stage=new&stage=won` means "either". Values are
+  validated against fixed lists by the framework (unknown or empty values are a 422), at most six
+  stages and four sources are accepted, and repeats are collapsed to pipeline order, so equal
+  filters mean the same query.
+- **Dates are whole UTC days, both ends included.** `created_from` starts at 00:00:00 UTC of that
+  day and `created_to` runs to the end of its day (implemented as "before midnight of the next
+  day", so a lead at 23:59:59.999 is kept). A malformed or impossible date (`2026-02-30`) or a
+  backwards range is a 422. UTC is used so the server, the page and the tests agree; a business in
+  another time zone sees the day boundary shifted by its offset.
+- **Screen:** checkboxes and date inputs inside the same GET form as the search, in a native
+  disclosure that opens by itself when a filter is in use. It works by keyboard and without
+  scripts. Filters live in the address bar (`stage=`, `source=`, `from=`, `to=`), so a view can be
+  bookmarked. Unlike the API, the page never errors on a hand-edited link: unknown values are
+  dropped, and a backwards date range is ignored (both dates are dropped) rather than shown as an error.
+- **Cost:** the existing `(business_id, created_at desc)` index serves date ranges; stage and
+  source are low-cardinality and filtered within one business's rows, which is fine for the
+  thousands of leads a small business has. Add an index only when a measured query needs one.
+- **Not done:** saved filters, filtering by "repeat enquiries only", phone-number search (phones
+  are stored in several formats; a digits-only match needs its own normalised column) and a time zone
+  choice for the date range.

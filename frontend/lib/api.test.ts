@@ -140,6 +140,28 @@ describe("listLeads", () => {
     expect(urls[1]).not.toContain("q=");
   });
 
+  it("sends filters as repeated parameters and leaves them out when unset", async () => {
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ items: [], page: 1, page_size: 10, total: 0, has_more: false }));
+    };
+    const options = { fetchImpl, baseUrl: "http://api.test" };
+    await listLeads(
+      "tok",
+      BUSINESS,
+      { ...QUERY, stages: ["new", "won"], sources: ["form"], from: "2026-12-01", to: "2026-12-20" },
+      options,
+    );
+    await listLeads("tok", BUSINESS, { ...QUERY, stages: [], sources: [] }, options);
+    const first = new URL(urls[0] ?? "").searchParams;
+    expect(first.getAll("stage")).toEqual(["new", "won"]);
+    expect(first.getAll("source")).toEqual(["form"]);
+    expect(first.get("created_from")).toBe("2026-12-01");
+    expect(first.get("created_to")).toBe("2026-12-20");
+    expect(urls[1]).not.toMatch(/stage=|source=|created_/);
+  });
+
   it("sends the query and parses the page", async () => {
     let url = "";
     let auth: string | undefined = "";

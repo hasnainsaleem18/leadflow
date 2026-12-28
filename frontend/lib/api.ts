@@ -279,7 +279,7 @@ export interface Lead {
   phone: string | null;
   company: string | null;
   message: string | null;
-  source: "manual" | "form" | "import" | "api";
+  source: LeadSource;
   /** The first lead from the same person, if this one is a repeat. */
   duplicateOf: string | null;
   consentedAt: string | null;
@@ -305,7 +305,16 @@ export interface LeadQuery {
   order: SortOrder;
   /** Search text (trimmed, at most 100 characters); absent or empty means no search. */
   q?: string;
+  /** Keep only these stages; absent or empty means every stage. */
+  stages?: LeadStage[];
+  /** Keep only these sources; absent or empty means every source. */
+  sources?: LeadSource[];
+  /** First and last day (YYYY-MM-DD, UTC, both included) a lead may have arrived. */
+  from?: string;
+  to?: string;
 }
+
+export type LeadSource = "manual" | "form" | "import" | "api";
 
 const SOURCES = ["manual", "form", "import", "api"] as const;
 
@@ -382,6 +391,10 @@ export async function listLeads(
     order: query.order,
   });
   if (query.q) params.set("q", query.q);
+  for (const stage of query.stages ?? []) params.append("stage", stage);
+  for (const source of query.sources ?? []) params.append("source", source);
+  if (query.from) params.set("created_from", query.from);
+  if (query.to) params.set("created_to", query.to);
   const path = `${businessPath(businessId)}/leads?${params}`;
   return parseLeadPage(await requestJson(path, { token, timeoutMs: 8000 }, options));
 }

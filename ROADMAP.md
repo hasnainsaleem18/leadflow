@@ -30,7 +30,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 - [x] Day 18 (25 Dec 2026): Board view by stage
 - [x] Day 19 (26 Dec 2026): Lead detail page
 - [x] Day 20 (27 Dec 2026): Search across name, email, company and message
-- [ ] Day 21 (28 Dec 2026): Filters by stage, source and date
+- [x] Day 21 (28 Dec 2026): Filters by stage, source and date
 
 ## Week 4: notes and CSV
 
