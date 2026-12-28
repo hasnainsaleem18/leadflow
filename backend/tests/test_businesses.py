@@ -26,12 +26,14 @@ class Api:
         register: Callable[[UUID], None],
         add: Callable[[UUID, UUID, str], None],
         leads: Callable[[UUID], list[dict[str, Any]]],
+        edit_lead: Callable[[UUID, str, Any], None],
     ) -> None:
         self.store = store
         self.client = TestClient(create_app(settings(), business_store=store))
         self._register = register
         self._add = add
         self.leads = leads  # leads stored for a business, read without row-level security
+        self.edit_lead = edit_lead  # set one column of one lead, as a database owner would
 
     def user(self) -> UUID:
         user = uuid4()
@@ -57,11 +59,19 @@ class Api:
 def api(request: pytest.FixtureRequest) -> Api:
     if request.param == "memory":
         memory = InMemoryBusinessStore()
+
+        def edit_memory_lead(lead: UUID, column: str, value: Any) -> None:
+            for rows in memory.leads.values():
+                for row in rows:
+                    if row["id"] == lead:
+                        row[column] = value
+
         return Api(
             memory,
             lambda u: None,
             lambda b, u, r: memory.add_member(b, u, r),  # type: ignore[arg-type]
             lambda b: memory.leads.get(b, []),
+            edit_memory_lead,
         )
     import psycopg
 
@@ -86,7 +96,18 @@ def api(request: pytest.FixtureRequest) -> Api:
                 "select * from public.leads where business_id = %s order by created_at", [business]
             ).fetchall()
 
-    return Api(PostgresBusinessStore(url), register, add, leads)
+    def edit_lead(lead: UUID, column: str, value: Any) -> None:
+        from psycopg import sql
+
+        with psycopg.connect(url) as admin:  # superuser: bypasses row-level security
+            admin.execute(
+                sql.SQL("update public.leads set {} = %s where id = %s").format(
+                    sql.Identifier(column)
+                ),
+                [value, lead],
+            )
+
+    return Api(PostgresBusinessStore(url), register, add, leads, edit_lead)
 
 
 def test_routes_need_sign_in(api: Api) -> None:

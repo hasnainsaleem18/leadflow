@@ -51,7 +51,7 @@ from app.leads import (
     LeadQuery,
     Stage,
     StageChange,
-    matches,
+    keeps,
 )
 
 REPEAT_WINDOW = timedelta(minutes=10)  # matches submit_lead() in the migrations
@@ -267,8 +267,7 @@ class InMemoryBusinessStore:
             Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
             for row in self.leads.get(business, [])
         ]
-        if query.q:
-            rows = [lead for lead in rows if matches(lead, query.q)]
+        rows = [lead for lead in rows if keeps(lead, query)]
 
         def value(lead: Lead) -> Any:
             found = getattr(lead, query.sort)
@@ -686,6 +685,18 @@ class PostgresBusinessStore:
                 " and (name ilike %s or email ilike %s or company ilike %s or message ilike %s)"
             )
             args += [pattern] * 4
+        if query.stages:
+            where += " and stage = any(%s)"
+            args.append(list(query.stages))
+        if query.sources:
+            where += " and source = any(%s)"
+            args.append(list(query.sources))
+        if query.created_after:
+            where += " and created_at >= %s"
+            args.append(query.created_after)
+        if query.created_before:
+            where += " and created_at < %s"
+            args.append(query.created_before)
         with self._as_user(user) as db:
             self._role(db, user, business)
             total_row = db.execute(

@@ -9,11 +9,12 @@ mistakes), and every real change is recorded in an append-only history. Moving a
 it is already in changes nothing and records nothing.
 """
 
-from datetime import datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Literal, Protocol, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict
 
 from app.auth import CurrentUser
@@ -21,7 +22,9 @@ from app.auth import CurrentUser
 SortField = Literal["created_at", "name", "company", "email"]
 SortOrder = Literal["asc", "desc"]
 Stage = Literal["new", "contacted", "qualified", "proposal", "won", "lost"]
+Source = Literal["manual", "form", "import", "api"]
 STAGES: tuple[Stage, ...] = get_args(Stage)  # pipeline order, first to last
+SOURCES: tuple[Source, ...] = get_args(Source)
 MAX_STAGE_HISTORY = 200
 MAX_PAGE_SIZE = 100
 MAX_PAGE = 10_000
@@ -37,7 +40,7 @@ class Lead(BaseModel):
     phone: str | None
     company: str | None
     message: str | None
-    source: Literal["manual", "form", "import", "api"]
+    source: Source
     duplicate_of: UUID | None  # the first lead from the same person, if this is a repeat
     consented_at: datetime | None  # when the visitor agreed to the form's consent statement
     stage: Stage
@@ -85,6 +88,22 @@ class LeadQuery(BaseModel):
     sort: SortField = "created_at"
     order: SortOrder = "desc"
     q: str | None = None  # search text, already trimmed; None means no search
+    stages: tuple[Stage, ...] = ()  # keep only these stages; empty means every stage
+    sources: tuple[Source, ...] = ()  # keep only these sources; empty means every source
+    created_from: date | None = None  # first day (UTC, inclusive) a lead may have arrived
+    created_to: date | None = None  # last day (UTC, inclusive) a lead may have arrived
+
+    @property
+    def created_after(self) -> datetime | None:
+        """The first instant that counts: midnight UTC at the start of `created_from`."""
+        return datetime.combine(self.created_from, time.min, UTC) if self.created_from else None
+
+    @property
+    def created_before(self) -> datetime | None:
+        """The first instant that no longer counts: midnight UTC after `created_to`."""
+        if self.created_to is None:
+            return None
+        return datetime.combine(self.created_to, time.min, UTC) + timedelta(days=1)
 
     @property
     def offset(self) -> int:
@@ -127,9 +146,47 @@ def lead_query(
     sort: SortField = "created_at",
     order: SortOrder = "desc",
     q: Annotated[str | None, Query(max_length=MAX_SEARCH_LENGTH)] = None,
+    stage: Annotated[list[Stage] | None, Query(max_length=len(STAGES))] = None,
+    source: Annotated[list[Source] | None, Query(max_length=len(SOURCES))] = None,
+    created_from: date | None = None,
+    created_to: date | None = None,
 ) -> LeadQuery:
+    if created_from and created_to and created_from > created_to:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("query", "created_to"),
+                    "msg": "The end date must not be before the start date.",
+                    "input": None,
+                }
+            ]
+        )
     text = (q or "").strip()
-    return LeadQuery(page=page, page_size=page_size, sort=sort, order=order, q=text or None)
+    return LeadQuery(
+        page=page,
+        page_size=page_size,
+        sort=sort,
+        order=order,
+        q=text or None,
+        # Repeats add nothing; keep pipeline order so equal filters look equal.
+        stages=tuple(s for s in STAGES if s in (stage or [])),
+        sources=tuple(s for s in SOURCES if s in (source or [])),
+        created_from=created_from,
+        created_to=created_to,
+    )
+
+
+def keeps(lead: Lead, query: LeadQuery) -> bool:
+    """Whether a lead passes every filter and the search in `query` (used by the in-memory fake)."""
+    after, before = query.created_after, query.created_before
+    return (
+        (not query.q or matches(lead, query.q))
+        and (not query.stages or lead.stage in query.stages)
+        and (not query.sources or lead.source in query.sources)
+        and (after is None or lead.created_at >= after)
+        and (before is None or lead.created_at < before)
+    )
 
 
 def matches(lead: Lead, text: str) -> bool:
@@ -160,6 +217,11 @@ def list_leads(
     `q` (up to 100 characters) keeps only leads whose name, email, company or message contains
     that text, ignoring case. It is matched literally: `%`, `_` and `\\` have no special meaning.
     `total` then counts the matches. Blank `q` means no search.
+
+    Filters combine with the search and with each other (all must hold): `stage` and `source`
+    may be repeated (`stage=new&stage=contacted` means either), and `created_from` /
+    `created_to` are `YYYY-MM-DD` days in UTC, both included. An unknown stage or source, a
+    malformed date or an end date before the start date is a 422. `total` counts what passes.
     """
     return store.list_leads(user.id, business_id, query)
 
