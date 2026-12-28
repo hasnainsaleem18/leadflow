@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_QUERY, leadQueryString, parseLeadQuery, sortedBy, withPage, withPageSize, withSearch } from "./query";
+import {
+  cleanDay,
+  DEFAULT_QUERY,
+  hasFilters,
+  leadQueryString,
+  parseLeadQuery,
+  sortedBy,
+  withoutFilters,
+  withPage,
+  withPageSize,
+  withSearch,
+} from "./query";
 
 describe("parseLeadQuery", () => {
   it("uses the defaults when nothing is given", () => {
@@ -106,5 +117,75 @@ describe("search text", () => {
     expect(sortedBy(query, "name").q).toBe("bob");
     expect(withPage(query, 2).q).toBe("bob");
     expect(withPageSize(query, 50).q).toBe("bob");
+  });
+});
+
+describe("filters", () => {
+  it("are read from repeated parameters, once each and in pipeline order", () => {
+    const query = parseLeadQuery({ stage: ["won", "new", "won"], source: ["api", "form"], from: "2026-12-01", to: "2026-12-31" });
+    expect(query).toMatchObject({
+      stages: ["new", "won"],
+      sources: ["form", "api"],
+      from: "2026-12-01",
+      to: "2026-12-31",
+    });
+    expect(hasFilters(query)).toBe(true);
+    expect(hasFilters(DEFAULT_QUERY)).toBe(false);
+  });
+
+  it("accept one value given as plain text", () => {
+    expect(parseLeadQuery({ stage: "lost" }).stages).toEqual(["lost"]);
+  });
+
+  it.each([
+    [{ stage: "archived" }],
+    [{ stage: ["", "NEW", "new'; drop table leads; --"] }],
+    [{ source: "email" }],
+    [{ from: "yesterday" }],
+    [{ from: "2026-02-30" }],
+    [{ to: "2026-13-01" }],
+    [{ from: "2026-12-1" }],
+    [{ to: "x".repeat(5000) }],
+    [{ from: "2026-12-31", to: "2026-12-01" }], // backwards: both ignored
+  ])("ignore bad input %j without failing", (params) => {
+    expect(parseLeadQuery(params)).toEqual(DEFAULT_QUERY);
+  });
+
+  it("keep the good values when others are bad", () => {
+    expect(parseLeadQuery({ stage: ["new", "bogus"], from: "nope" })).toEqual({
+      ...DEFAULT_QUERY,
+      stages: ["new"],
+    });
+  });
+
+  it("cleanDay only accepts real days", () => {
+    expect(cleanDay("2028-02-29")).toBe("2028-02-29");
+    expect(cleanDay("2027-02-29")).toBeUndefined();
+    expect(cleanDay(undefined)).toBeUndefined();
+  });
+
+  it("round-trip through the address bar with search, sorting and paging", () => {
+    const query = {
+      ...DEFAULT_QUERY,
+      q: "acme",
+      stages: ["new" as const, "lost" as const],
+      sources: ["form" as const],
+      from: "2026-12-01",
+      to: "2026-12-20",
+      sort: "name" as const,
+      order: "asc" as const,
+      page: 2,
+    };
+    const text = leadQueryString(query);
+    expect(text).toBe("?q=acme&stage=new&stage=lost&source=form&from=2026-12-01&to=2026-12-20&page=2&sort=name&order=asc");
+    expect(parseLeadQuery(Object.fromEntries(new URLSearchParams(text)))).not.toEqual(query); // Object.fromEntries drops repeats
+    const params = new URLSearchParams(text);
+    expect(parseLeadQuery({ stage: params.getAll("stage"), source: params.getAll("source"), q: "acme", from: "2026-12-01", to: "2026-12-20", page: "2", sort: "name", order: "asc" })).toEqual(query);
+  });
+
+  it("changing the search keeps the filters, and clearing the filters keeps the search", () => {
+    const query = { ...DEFAULT_QUERY, q: "acme", stages: ["won" as const], page: 4 };
+    expect(withSearch(query, "bob")).toMatchObject({ q: "bob", stages: ["won"], page: 1 });
+    expect(withoutFilters(query)).toEqual({ ...DEFAULT_QUERY, q: "acme", page: 1 });
   });
 });
