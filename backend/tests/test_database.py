@@ -721,3 +721,121 @@ def test_deleting_a_user_keeps_the_history_but_forgets_who(db: Db, acme: Tenant)
 def test_the_trigger_function_is_not_callable_by_users(db: Db, acme: Tenant) -> None:
     with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
         db.execute("select private.record_stage_change()")
+
+
+# --- Lead notes ---------------------------------------------------------------------------------
+
+
+def add_note(db: Db, user: UUID, t: Tenant, body: str = "Called") -> UUID:
+    with acting_as(db, user):
+        note: UUID = scalar(
+            db,
+            "insert into public.lead_notes (business_id, lead_id, body) "
+            "values (%s, %s, %s) returning id",
+            t.business,
+            t.lead,
+            body,
+        )
+    return note
+
+
+def test_the_database_stamps_the_author(db: Db, acme: Tenant) -> None:
+    note = add_note(db, acme.member, acme)
+    assert scalar(db, "select author_id from public.lead_notes where id = %s", note) == acme.member
+
+
+def test_nobody_can_write_a_note_in_someone_elses_name(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.member):
+        db.execute(
+            "insert into public.lead_notes (business_id, lead_id, body, author_id) "
+            "values (%s, %s, 'x', %s)",
+            [acme.business, acme.lead, acme.owner],
+        )
+
+
+def test_only_the_note_text_can_be_edited_and_only_by_its_author(db: Db, acme: Tenant) -> None:
+    note = add_note(db, acme.member, acme)
+    with acting_as(db, acme.owner):
+        changed = db.execute("update public.lead_notes set body = 'x' where id = %s", [note])
+        assert changed.rowcount == 0  # row-level security hides it from the update
+    with acting_as(db, acme.member):
+        db.execute("update public.lead_notes set body = 'Edited' where id = %s", [note])
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.member):
+        db.execute("update public.lead_notes set author_id = %s where id = %s", [acme.owner, note])
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.member):
+        db.execute("update public.lead_notes set created_at = now() where id = %s", [note])
+    assert scalar(db, "select body from public.lead_notes where id = %s", note) == "Edited"
+
+
+def test_updated_at_moves_when_the_text_changes(db: Db, acme: Tenant) -> None:
+    note = add_note(db, acme.member, acme)
+    db.execute(
+        "update public.lead_notes set updated_at = now() - interval '1 day' where id = %s", [note]
+    )
+    with acting_as(db, acme.member):
+        db.execute("update public.lead_notes set body = 'Again' where id = %s", [note])
+    query = "select updated_at > now() - interval '1 minute' from public.lead_notes where id = %s"
+    assert scalar(db, query, note) is True
+
+
+def test_delete_is_for_the_author_or_an_owner(db: Db, acme: Tenant) -> None:
+    note = add_note(db, acme.owner, acme)
+    with acting_as(db, acme.member):
+        assert db.execute("delete from public.lead_notes where id = %s", [note]).rowcount == 0
+    mine = add_note(db, acme.member, acme)
+    with acting_as(db, acme.owner):
+        assert db.execute("delete from public.lead_notes where id = %s", [mine]).rowcount == 1
+    with acting_as(db, acme.owner):
+        assert db.execute("delete from public.lead_notes where id = %s", [note]).rowcount == 1
+
+
+def test_notes_are_private_to_the_business(db: Db, acme: Tenant, globex: Tenant) -> None:
+    note = add_note(db, acme.member, acme)
+    with acting_as(db, globex.owner):
+        assert scalar(db, "select count(*) from public.lead_notes") == 0
+        assert db.execute("delete from public.lead_notes where id = %s", [note]).rowcount == 0
+        assert (
+            db.execute("update public.lead_notes set body = 'x' where id = %s", [note]).rowcount
+            == 0
+        )
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, globex.owner):
+        db.execute(
+            "insert into public.lead_notes (business_id, lead_id, body) values (%s, %s, 'x')",
+            [acme.business, acme.lead],
+        )
+    assert scalar(db, "select count(*) from public.lead_notes") == 1
+
+
+def test_a_note_cannot_point_at_another_businesss_lead(
+    db: Db, acme: Tenant, globex: Tenant
+) -> None:
+    with pytest.raises(errors.ForeignKeyViolation):
+        db.execute(
+            "insert into public.lead_notes (business_id, lead_id, body) values (%s, %s, 'x')",
+            [globex.business, acme.lead],
+        )
+
+
+@pytest.mark.parametrize("body", ["", " padded ", "x" * 5001])
+def test_the_database_refuses_empty_padded_and_oversized_notes(
+    db: Db, acme: Tenant, body: str
+) -> None:
+    with pytest.raises(errors.CheckViolation):
+        add_note(db, acme.owner, acme, body)
+
+
+def test_anonymous_cannot_touch_notes(db: Db) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, "anon"):
+        db.execute("select * from public.lead_notes")
+
+
+def test_deleting_a_lead_removes_its_notes_and_deleting_a_user_keeps_them(
+    db: Db, acme: Tenant
+) -> None:
+    note = add_note(db, acme.member, acme)
+    db.execute("delete from public.memberships where user_id = %s", [acme.member])
+    db.execute("delete from auth.users where id = %s", [acme.member])
+    assert scalar(db, "select author_id is null from public.lead_notes where id = %s", note)
+    with acting_as(db, acme.owner):
+        db.execute("delete from public.leads where id = %s", [acme.lead])
+    assert scalar(db, "select count(*) from public.lead_notes") == 0

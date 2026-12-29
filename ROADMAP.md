@@ -34,7 +34,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 
 ## Week 4: notes and CSV
 
-- [ ] Day 22 (29 Dec 2026): Notes API with author and timestamps
+- [x] Day 22 (29 Dec 2026): Notes API with author and timestamps
 - [ ] Day 23 (30 Dec 2026): Notes and activity timeline on lead detail
 - [ ] Day 24 (31 Dec 2026): Edit and archive leads
 - [ ] Day 25 (01 Jan 2027): CSV import: parsing, validation and per-row error report
