@@ -53,6 +53,7 @@ from app.leads import (
     StageChange,
     keeps,
 )
+from app.notes import Note, NotePage
 
 REPEAT_WINDOW = timedelta(minutes=10)  # matches submit_lead() in the migrations
 
@@ -79,6 +80,7 @@ class InMemoryBusinessStore:
         self._forms: dict[UUID, CaptureForm] = {}
         self.leads: dict[UUID, list[dict[str, Any]]] = {}  # test inspection only
         self._stage_changes: dict[UUID, list[StageChange]] = {}  # by lead, oldest first
+        self._notes: dict[UUID, list[Note]] = {}  # by lead, oldest first
 
     def add_member(self, business: UUID, user: UUID, role: Role = "member") -> None:
         """Seed helper for tests that need a member without going through an invite."""
@@ -342,6 +344,47 @@ class InMemoryBusinessStore:
     def stage_history(self, user: UUID, business: UUID, lead: UUID) -> list[StageChange]:
         self._lead_row(user, business, lead)
         return list(reversed(self._stage_changes.get(lead, [])))[:MAX_STAGE_HISTORY]
+
+    def list_notes(
+        self, user: UUID, business: UUID, lead: UUID, limit: int, offset: int
+    ) -> NotePage:
+        self._lead_row(user, business, lead)
+        newest_first = list(reversed(self._notes.get(lead, [])))
+        items = newest_first[offset : offset + limit]
+        return NotePage(
+            items=items, total=len(newest_first), has_more=offset + len(items) < len(newest_first)
+        )
+
+    def add_note(self, user: UUID, business: UUID, lead: UUID, body: str) -> Note:
+        self._lead_row(user, business, lead)
+        now = datetime.now(UTC)
+        note = Note(
+            id=uuid4(), lead_id=lead, author_id=user, body=body, created_at=now, updated_at=now
+        )
+        self._notes.setdefault(lead, []).append(note)
+        return note
+
+    def _note(self, user: UUID, business: UUID, lead: UUID, note: UUID) -> Note:
+        self._lead_row(user, business, lead)
+        for existing in self._notes.get(lead, []):
+            if existing.id == note:
+                return existing
+        raise NotFound
+
+    def edit_note(self, user: UUID, business: UUID, lead: UUID, note: UUID, body: str) -> Note:
+        existing = self._note(user, business, lead, note)
+        if existing.author_id != user:
+            raise Forbidden
+        updated = existing.model_copy(update={"body": body, "updated_at": datetime.now(UTC)})
+        notes = self._notes[lead]
+        notes[notes.index(existing)] = updated
+        return updated
+
+    def delete_note(self, user: UUID, business: UUID, lead: UUID, note: UUID) -> None:
+        existing = self._note(user, business, lead, note)
+        if existing.author_id != user and self._role(user, business) != "owner":
+            raise Forbidden
+        self._notes[lead].remove(existing)
 
     def _store_lead(self, business: UUID, lead: NewLead, consent_text: str | None) -> None:
         leads = self.leads.setdefault(business, [])
@@ -812,3 +855,92 @@ class PostgresBusinessStore:
                 [business, lead, MAX_STAGE_HISTORY],
             ).fetchall()
         return [StageChange(**row) for row in rows]
+
+    _NOTE_COLUMNS: LiteralString = "id, lead_id, author_id, body, created_at, updated_at"
+
+    @staticmethod
+    def _require_lead(db: psycopg.Connection[dict[str, Any]], business: UUID, lead: UUID) -> None:
+        found = db.execute(
+            "select 1 from public.leads where business_id = %s and id = %s", [business, lead]
+        ).fetchone()
+        if found is None:
+            raise NotFound
+
+    def list_notes(
+        self, user: UUID, business: UUID, lead: UUID, limit: int, offset: int
+    ) -> NotePage:
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            self._require_lead(db, business, lead)
+            total_row = db.execute(
+                "select count(*) as n from public.lead_notes where business_id = %s "
+                "and lead_id = %s",
+                [business, lead],
+            ).fetchone()
+            rows = db.execute(
+                sql.SQL(
+                    """select {columns} from public.lead_notes
+                       where business_id = %s and lead_id = %s
+                       order by created_at desc, seq desc limit %s offset %s"""
+                ).format(columns=sql.SQL(self._NOTE_COLUMNS)),
+                [business, lead, limit, offset],
+            ).fetchall()
+        total = int(total_row["n"]) if total_row else 0
+        return NotePage(
+            items=[Note(**row) for row in rows], total=total, has_more=offset + len(rows) < total
+        )
+
+    def add_note(self, user: UUID, business: UUID, lead: UUID, body: str) -> Note:
+        # The author comes from the column default (auth.uid()), and the policy insists on it.
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            self._require_lead(db, business, lead)
+            row = db.execute(
+                sql.SQL(
+                    """insert into public.lead_notes (business_id, lead_id, body)
+                       values (%s, %s, %s) returning {columns}"""
+                ).format(columns=sql.SQL(self._NOTE_COLUMNS)),
+                [business, lead, body],
+            ).fetchone()
+        assert row is not None
+        return Note(**row)
+
+    def _author_of(
+        self, db: psycopg.Connection[dict[str, Any]], business: UUID, lead: UUID, note: UUID
+    ) -> UUID | None:
+        row = db.execute(
+            "select author_id from public.lead_notes "
+            "where business_id = %s and lead_id = %s and id = %s",
+            [business, lead, note],
+        ).fetchone()
+        if row is None:
+            raise NotFound
+        author: UUID | None = row["author_id"]
+        return author
+
+    def edit_note(self, user: UUID, business: UUID, lead: UUID, note: UUID, body: str) -> Note:
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            if self._author_of(db, business, lead, note) != user:
+                raise Forbidden
+            row = db.execute(
+                sql.SQL(
+                    """update public.lead_notes set body = %s
+                       where business_id = %s and lead_id = %s and id = %s
+                       returning {columns}"""
+                ).format(columns=sql.SQL(self._NOTE_COLUMNS)),
+                [body, business, lead, note],
+            ).fetchone()
+            if row is None:
+                raise NotFound
+        return Note(**row)
+
+    def delete_note(self, user: UUID, business: UUID, lead: UUID, note: UUID) -> None:
+        with self._as_user(user) as db:
+            role = self._role(db, user, business)
+            if self._author_of(db, business, lead, note) != user and role != "owner":
+                raise Forbidden
+            db.execute(
+                "delete from public.lead_notes where business_id = %s and lead_id = %s and id = %s",
+                [business, lead, note],
+            )
