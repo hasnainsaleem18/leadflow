@@ -526,3 +526,31 @@ Route: `GET /businesses/{id}/leads?stage=...&source=...&created_from=...&created
 - **Not done:** saved filters, filtering by "repeat enquiries only", phone-number search (phones
   are stored in several formats; a digits-only match needs its own normalised column) and a time zone
   choice for the date range.
+
+## Lead notes (Day 22)
+Routes: `GET|POST /businesses/{id}/leads/{lead_id}/notes`, `PATCH|DELETE .../notes/{note_id}`. Table: `lead_notes`. The screen follows on Day 23.
+
+- **Problem:** a team needs to record what was said about a lead, and trust who said it.
+- **Choice: a separate table, not a column on `leads`.** A lead has many notes, each with its own
+  author and times. The table has a composite foreign key `(business_id, lead_id)` to the lead, the
+  same pattern as stage history, so a note can never point at another business's lead even if
+  application code were wrong. Deleting a lead deletes its notes; deleting an author's account keeps
+  the note and clears the author.
+- **The author comes from the database, not the request.** `author_id` defaults to `auth.uid()`, the
+  insert grant does not include it, and the policy requires `author_id = auth.uid()`. The request
+  body rejects unknown fields, so `{"author_id": ...}` is a 422 before it reaches the database.
+- **Who may do what:** every member reads and adds; only the author edits (an owner may not rewrite
+  a teammate's words, because the note would still carry the teammate's name); the author or an
+  owner deletes (an owner needs to be able to remove something that should not be there). Update
+  is granted on `body` only, so ids, author and `created_at` cannot change; a trigger moves
+  `updated_at`. Not a member, or a lead/note outside the business: 404. A member who may see the
+  note but not change it: 403.
+- **Plain text, bounded.** 1-5000 characters after trimming, line breaks and tabs kept, other control
+  characters refused (NUL cannot be stored). A database check repeats the length and trimming rules.
+  Text is stored exactly as typed and never interpreted; screens must render it as text.
+- **Paging:** newest first by `(created_at, seq)`, so notes written in the same instant keep a stable
+  order; `limit` 1-100 (default 50) and `offset`. Offset is fine at the tens of notes a lead gets.
+- **Cost:** another table and index. No edit history is kept: an edit overwrites the text and moves
+  `updated_at`. If an audit trail is needed (Day 40 adds one for approvals) it should be a separate
+  append-only table.
+- **Not done:** mentions, attachments, pinning, and a notes screen (Day 23).

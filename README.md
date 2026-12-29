@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) is under way. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message, and filter them by stage, source and date received. There are no notes yet.
+capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message, and filter them by stage, source and date received. Team members can also add notes to a lead through the API (there is no notes screen yet).
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -74,11 +74,16 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   other, the search, sorting and paging, are kept in the address bar and work with the keyboard and
   without scripts. The list API takes `stage` and `source` (repeat them for "either"),
   `created_from` and `created_to` (`YYYY-MM-DD`); unknown values and a backwards range are a 422
+- Notes API: `GET/POST /businesses/{id}/leads/{lead_id}/notes` and `PATCH/DELETE .../notes/{note_id}`.
+  Any member can read and add notes (1-5000 characters of plain text, line breaks kept); the author is
+  the signed-in user and cannot be chosen. Only the author can edit a note; the author or an owner can
+  delete it. Notes are listed newest first with `limit`/`offset` paging. A note cannot reach another
+  business's lead, and the database enforces all of this too (needs the new migration)
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Notes and CSV import; phone-number search
+- Notes screen on the lead page; CSV import; phone-number search
 - Faster search for very large businesses (today it scans one business's rows)
 - Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
@@ -207,6 +212,20 @@ curl -H "Authorization: Bearer $TOKEN" \
 It answers `{"columns": [{"stage": "new", "total": 12, "items": [...], "has_more": true}, ...]}` with
 all six stages in pipeline order, even empty ones. Choose a stage on a card and press **Move**; the
 card jumps to its new column. No migration is needed for the board.
+
+To try notes (the lead id comes from the lead list):
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"body": "Asked for a quote by Friday"}' \
+  http://localhost:8000/businesses/<business-id>/leads/<lead-id>/notes
+curl -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/businesses/<business-id>/leads/<lead-id>/notes
+```
+
+The first answers 201 with the note (`id`, `author_id`, `body`, `created_at`, `updated_at`); the second
+answers `{"items": [...], "total": 1, "has_more": false}`. Editing someone else's note is a 403. Apply
+`supabase/migrations/20261229000000_lead_notes.sql` first (`scripts/test-db.sh` does this itself).
 
 To try duplicate detection, submit a lead, then another with the same email and a different message.
 `select name, message, duplicate_of from leads` shows the second pointing at the first.
