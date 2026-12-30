@@ -1,16 +1,28 @@
 /** Lead detail screen logic, kept apart from Next.js so it can be tested with a fake API. */
-import { ApiError, type Business, type Lead, type LeadStage, type StageChange } from "@/lib/api";
+import { ApiError, type Business, type Lead, type LeadStage, type Note, type NotePage, type StageChange } from "@/lib/api";
 import { describeFailure } from "@/lib/businesses/service";
 
 export interface DetailApi {
   business(businessId: string): Promise<Business>;
   lead(businessId: string, leadId: string): Promise<Lead>;
   history(businessId: string, leadId: string): Promise<StageChange[]>;
+  notes(businessId: string, leadId: string): Promise<NotePage>;
   move(businessId: string, leadId: string, stage: LeadStage): Promise<Lead>;
 }
 
 export type DetailView =
-  | { status: "ok"; business: Business; lead: Lead; history: StageChange[] }
+  | {
+      status: "ok";
+      business: Business;
+      lead: Lead;
+      history: StageChange[];
+      /** Newest first. Empty when the notes could not be loaded; see `notesError`. */
+      notes: Note[];
+      /** How many notes the lead has in all, which can be more than `notes` holds. */
+      notesTotal: number;
+      /** Set when the notes failed to load but the rest of the page did. */
+      notesError: string | null;
+    }
   | { status: "not_found"; message: string }
   | { status: "error"; message: string };
 
@@ -22,24 +34,32 @@ export async function loadLeadDetail(
   leadId: string,
 ): Promise<DetailView> {
   try {
-    const [business, lead, history] = await Promise.all([
+    // Notes are loaded on their own so that a failure there never hides the lead itself.
+    const notesResult = api.notes(businessId, leadId).then(
+      (page) => ({ page, error: null }),
+      (error: unknown) => ({ page: null, error }),
+    );
+    const [business, lead, history, loaded] = await Promise.all([
       api.business(businessId),
       api.lead(businessId, leadId),
       api.history(businessId, leadId),
+      notesResult,
     ]);
-    return { status: "ok", business, lead, history };
+    return {
+      status: "ok",
+      business,
+      lead,
+      history,
+      notes: loaded.page?.items ?? [],
+      notesTotal: loaded.page?.total ?? 0,
+      notesError: loaded.error ? "The notes could not be loaded. Reload the page to try again." : null,
+    };
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       return { status: "not_found", message: NOT_FOUND };
     }
     return { status: "error", message: describeFailure(error) };
   }
-}
-
-/** Who made a stage change, in words that never expose another person's account id. */
-export function changedByLabel(change: StageChange, currentUserId: string | null): string {
-  if (change.changedBy === null) return "A former team member";
-  return change.changedBy === currentUserId ? "You" : "A teammate";
 }
 
 /** What the lead's consent record says, or null when the lead did not come with one. */
