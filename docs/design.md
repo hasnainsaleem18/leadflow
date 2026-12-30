@@ -528,7 +528,7 @@ Route: `GET /businesses/{id}/leads?stage=...&source=...&created_from=...&created
   choice for the date range.
 
 ## Lead notes (Day 22)
-Routes: `GET|POST /businesses/{id}/leads/{lead_id}/notes`, `PATCH|DELETE .../notes/{note_id}`. Table: `lead_notes`. The screen follows on Day 23.
+Routes: `GET|POST /businesses/{id}/leads/{lead_id}/notes`, `PATCH|DELETE .../notes/{note_id}`. Table: `lead_notes`. The screen is described under Day 23 below.
 
 - **Problem:** a team needs to record what was said about a lead, and trust who said it.
 - **Choice: a separate table, not a column on `leads`.** A lead has many notes, each with its own
@@ -553,4 +553,35 @@ Routes: `GET|POST /businesses/{id}/leads/{lead_id}/notes`, `PATCH|DELETE .../not
 - **Cost:** another table and index. No edit history is kept: an edit overwrites the text and moves
   `updated_at`. If an audit trail is needed (Day 40 adds one for approvals) it should be a separate
   append-only table.
-- **Not done:** mentions, attachments, pinning, and a notes screen (Day 23).
+- **Not done:** mentions, attachments and pinning.
+
+## Notes and activity timeline (Day 23)
+Screen: the lead detail page. No new routes or tables; it uses the Day 22 notes API and the Day 17 stage history.
+
+- **Problem:** the team needs to see what happened to a lead, in order, in one place, and add to it
+  without leaving the page.
+- **Choice: merge on the web server, not in a new API endpoint.** The page already loads the lead and
+  its stage history; it now also loads the notes, and `buildTimeline` merges the three sources into one
+  newest-first list. A combined `/timeline` endpoint would have been one more contract to keep in step
+  with two tables, for a list that is tens of rows. Ties at the same instant sort note, then move,
+  then arrival, so the order is the same on every load.
+- **Choice: notes load separately from the lead.** If the notes call fails, the lead, its history
+  and the stage menu still show, with an alert explaining that notes did not load. A 404 on the lead
+  is still "not found" whatever the notes call said. Showing a partial page is better than none for
+  a screen people use mid-call.
+- **Buttons follow the API's rules but do not enforce them.** Edit shows only on your own notes (an
+  owner may not rewrite a teammate's words); Delete shows on your notes and, for owners, on all. This
+  only hides buttons that would answer 403. The API and row-level security stay the authority, and a
+  403 or 404 from them is shown as a plain message.
+- **Plain text everywhere.** Note text goes through React's escaping and `whitespace-pre-wrap`, so line
+  breaks stay and markup, links and addresses are never live. The form checks length (5000), emptiness
+  and control characters before calling the API, using the same rules, so the common mistakes get a
+  message beside the box instead of a round trip. Unsaved text stays in the box on failure.
+- **People are labelled, not identified.** "You", "A teammate" or "A former team member"; account ids
+  never reach the page markup (tested).
+- **Deleting is a two-step control** ("Delete" then "Yes, delete / Keep it") because there is no undo and
+  no edit history. Deleting a note that is already gone counts as success.
+- **Cost / limits:** the page loads the 100 most recent notes and says so when there are more; paging
+  older notes is not built. Saving a note refreshes the whole page rather than updating in place.
+  The component tests render to static markup, so the interactive states (editing, confirming) are
+  covered by their logic tests but have not been exercised in a real browser in this build.

@@ -13,7 +13,13 @@ import { safeNextPath } from "@/lib/auth/validation";
 import { businessApi } from "@/lib/businesses/api";
 import { handleCreateBusiness, type OnboardingState } from "@/lib/businesses/service";
 import { formApi } from "@/lib/forms/api";
-import { boardApi } from "@/lib/leads/api";
+import { boardApi, notesApi } from "@/lib/leads/api";
+import {
+  handleAddNote,
+  handleDeleteNote,
+  handleEditNote,
+  type NoteState,
+} from "@/lib/leads/notes";
 import { handleMoveLead, type MoveState } from "@/lib/leads/board";
 import { handleRotateKey, handleSaveForm, type FormSettingsState } from "@/lib/forms/service";
 import { inviteApi } from "@/lib/invites/api";
@@ -141,5 +147,52 @@ export async function moveLeadAction(
     revalidatePath(`/leads/${businessId}`);
     revalidatePath(`/leads/${businessId}/${leadId}`);
   }
+  return state;
+}
+
+async function noteUser(businessId: string, leadId: string) {
+  // Server actions can be called directly, so check the session here too.
+  const user = await getSignedInUser();
+  if (!user) redirect(`/sign-in?next=${encodeURIComponent(`/leads/${businessId}/${leadId}`)}`);
+  return user;
+}
+
+// For all three note actions the API decides who may do what: anyone outside the business gets a
+// 404, and a member who may not change a note gets a 403.
+export async function addNoteAction(
+  businessId: string,
+  leadId: string,
+  _prev: NoteState,
+  data: FormData,
+): Promise<NoteState> {
+  const user = await noteUser(businessId, leadId);
+  const state = await handleAddNote(notesApi(user.accessToken), businessId, leadId, data);
+  if (state.status === "done") revalidatePath(`/leads/${businessId}/${leadId}`);
+  return state;
+}
+
+export async function editNoteAction(
+  businessId: string,
+  leadId: string,
+  noteId: string,
+  _prev: NoteState,
+  data: FormData,
+): Promise<NoteState> {
+  const user = await noteUser(businessId, leadId);
+  const state = await handleEditNote(notesApi(user.accessToken), businessId, leadId, noteId, data);
+  if (state.status === "done") revalidatePath(`/leads/${businessId}/${leadId}`);
+  return state;
+}
+
+export async function deleteNoteAction(
+  businessId: string,
+  leadId: string,
+  noteId: string,
+  _prev: NoteState,
+  _data: FormData,
+): Promise<NoteState> {
+  const user = await noteUser(businessId, leadId);
+  const state = await handleDeleteNote(notesApi(user.accessToken), businessId, leadId, noteId);
+  if (state.status === "done") revalidatePath(`/leads/${businessId}/${leadId}`);
   return state;
 }

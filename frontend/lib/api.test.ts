@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_NOTE_LENGTH,
+  addNote,
   createBusiness,
+  deleteNote,
+  editNote,
   getBoard,
   getHealth,
   getLead,
   getStageHistory,
   listBusinesses,
   listLeads,
+  listNotes,
   moveLead,
 } from "./api";
 
@@ -338,5 +343,80 @@ describe("getBoard and moveLead", () => {
     await expect(getStageHistory("tok", BUSINESS, LEAD, options)).rejects.toMatchObject({
       code: "invalid_response",
     });
+  });
+});
+
+describe("notes", () => {
+  const B = "7b0c1c7e-6a52-4f55-9a3f-1f2a3b4c5d6e";
+  const L = "0b5e2c1a-3d4f-4a6b-8c7d-9e0f1a2b3c4d";
+  const N = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+  const note = {
+    id: N,
+    lead_id: L,
+    author_id: null,
+    body: "Called back",
+    created_at: "2026-12-30T09:00:00Z",
+    updated_at: "2026-12-30T09:30:00Z",
+  };
+
+  it("lists notes, asks for the most the API allows and maps field names", async () => {
+    const { options, calls } = recorder({ items: [note], total: 3, has_more: true });
+    const page = await listNotes("tok", B, L, options);
+    expect(calls[0]?.url).toBe(`http://api.test/businesses/${B}/leads/${L}/notes?limit=100`);
+    expect(page).toEqual({
+      items: [
+        { id: N, leadId: L, authorId: null, body: "Called back", createdAt: note.created_at, updatedAt: note.updated_at },
+      ],
+      total: 3,
+      hasMore: true,
+    });
+  });
+
+  it.each([
+    ["not a page", []],
+    ["a missing total", { items: [], has_more: false }],
+    ["a note without text", { items: [{ ...note, body: 5 }], total: 1, has_more: false }],
+    ["a note with a numeric author", { items: [{ ...note, author_id: 7 }], total: 1, has_more: false }],
+  ])("rejects notes that are %s", async (_label, body) => {
+    const { options } = recorder(body);
+    await expect(listNotes("tok", B, L, options)).rejects.toMatchObject({ code: "invalid_response" });
+  });
+
+  it("posts only the text; the author is never sent", async () => {
+    const { options, calls } = recorder(note, 201);
+    await addNote("tok", B, L, "Called back", options);
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ body: "Called back" });
+  });
+
+  it("patches one note by id", async () => {
+    const { options, calls } = recorder(note);
+    await editNote("tok", B, L, N, "New text", options);
+    expect(calls[0]).toMatchObject({ url: `http://api.test/businesses/${B}/leads/${L}/notes/${N}` });
+    expect(calls[0]?.init.method).toBe("PATCH");
+  });
+
+  it("deletes with no response body and surfaces a 403", async () => {
+    const calls: string[] = [];
+    const ok: typeof fetch = async (url, init) => {
+      calls.push(`${init?.method} ${String(url)}`);
+      return new Response(null, { status: 204 });
+    };
+    await expect(deleteNote("tok", B, L, N, { fetchImpl: ok, baseUrl: "http://api.test" })).resolves.toBeUndefined();
+    expect(calls).toEqual([`DELETE http://api.test/businesses/${B}/leads/${L}/notes/${N}`]);
+    const { options } = recorder({ error: { code: "forbidden", message: "No." } }, 403);
+    await expect(deleteNote("tok", B, L, N, options)).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("refuses ids that are not UUIDs before any request", async () => {
+    const { options, calls } = recorder(note);
+    await expect(listNotes("tok", B, "../x", options)).rejects.toMatchObject({ status: 404 });
+    await expect(editNote("tok", B, L, "../x", "t", options)).rejects.toMatchObject({ status: 404 });
+    await expect(deleteNote("tok", "nope", L, N, options)).rejects.toMatchObject({ status: 404 });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("exports the limit the API enforces", () => {
+    expect(MAX_NOTE_LENGTH).toBe(5000);
   });
 });

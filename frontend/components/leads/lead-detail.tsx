@@ -1,8 +1,11 @@
 import { MoveLeadForm } from "@/components/leads/move-lead-form";
+import { AddNoteForm, type NoteAction } from "@/components/leads/note-form";
+import type { NoteItemAction } from "@/components/leads/note-item";
+import { Timeline } from "@/components/leads/timeline";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import type { Lead, StageChange } from "@/lib/api";
-import { changedByLabel, consentLabel } from "@/lib/leads/detail";
+import type { Lead, Note, StageChange } from "@/lib/api";
+import { consentLabel } from "@/lib/leads/detail";
 import type { MoveState } from "@/lib/leads/board";
 import { formatDate, sourceLabel, stageLabel, stageTone } from "@/lib/leads/service";
 
@@ -39,13 +42,27 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 export function LeadDetail({
   lead,
   history,
+  notes,
+  notesTotal,
+  notesError,
   currentUserId,
+  role,
   move,
+  addNote,
+  editNote,
+  deleteNote,
 }: {
   lead: Lead;
   history: StageChange[];
+  notes: Note[];
+  notesTotal: number;
+  notesError: string | null;
   currentUserId: string | null;
+  role: "owner" | "member";
   move: MoveAction;
+  addNote: NoteAction;
+  editNote: NoteItemAction;
+  deleteNote: NoteItemAction;
 }) {
   const consent = consentLabel(lead, formatDate);
   return (
@@ -80,36 +97,39 @@ export function LeadDetail({
             <p className="text-sm text-muted-foreground">They did not leave a message.</p>
           )}
         </Card>
+
+        <Card className="grid gap-3 p-4">
+          <h2 className="text-sm font-semibold">Notes and activity</h2>
+          <AddNoteForm action={addNote} leadName={lead.name} />
+          {notesError && (
+            <p role="alert" className="text-sm text-destructive">
+              {notesError}
+            </p>
+          )}
+          {notesTotal > notes.length && (
+            <p className="text-xs text-muted-foreground">
+              Showing the {notes.length} most recent of {notesTotal} notes.
+            </p>
+          )}
+          {notes.length === 0 && !notesError && (
+            <p className="text-sm text-muted-foreground">No notes yet. Add the first one above.</p>
+          )}
+          <Timeline
+            lead={lead}
+            history={history}
+            notes={notes}
+            currentUserId={currentUserId}
+            role={role}
+            edit={editNote}
+            remove={deleteNote}
+          />
+        </Card>
       </div>
 
       <div className="grid content-start gap-4">
         <Card className="grid gap-2 p-4">
           <h2 className="text-sm font-semibold">Move to a stage</h2>
           <MoveLeadForm action={move} leadId={lead.id} leadName={lead.name} current={lead.stage} />
-        </Card>
-
-        <Card className="grid gap-2 p-4">
-          <h2 className="text-sm font-semibold">Stage history</h2>
-          {history.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Not moved yet. It has been in {stageLabel(lead.stage)} since it arrived.
-            </p>
-          ) : (
-            <ol className="grid gap-2">
-              {history.map((change) => (
-                <li key={change.id} className="text-sm">
-                  <p>
-                    {stageLabel(change.fromStage)} <span aria-label="to">→</span>{" "}
-                    {stageLabel(change.toStage)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {changedByLabel(change, currentUserId)} ·{" "}
-                    <time dateTime={change.changedAt}>{formatDateTime(change.changedAt)}</time>
-                  </p>
-                </li>
-              ))}
-            </ol>
-          )}
         </Card>
       </div>
     </div>

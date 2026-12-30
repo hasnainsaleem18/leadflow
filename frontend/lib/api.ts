@@ -522,3 +522,104 @@ export async function getStageHistory(
   if (!Array.isArray(body)) return invalid();
   return body.map(parseStageChange);
 }
+
+/** The longest note the API accepts, in characters after trimming. */
+export const MAX_NOTE_LENGTH = 5000;
+
+/** How many notes the lead page asks for; the API caps a page at 100. */
+export const NOTES_PER_PAGE = 100;
+
+/** One note on a lead. The text is plain text and must be shown as text, never as markup. */
+export interface Note {
+  id: string;
+  leadId: string;
+  /** The member who wrote it; null once that account has been deleted. */
+  authorId: string | null;
+  body: string;
+  createdAt: string;
+  /** Equals `createdAt` until the note is edited. */
+  updatedAt: string;
+}
+
+export interface NotePage {
+  /** Newest first. */
+  items: Note[];
+  /** All notes on the lead, not just these. */
+  total: number;
+  hasMore: boolean;
+}
+
+function parseNote(value: unknown): Note {
+  const raw = (value ?? {}) as Record<string, unknown>;
+  const { id, lead_id: leadId, body, created_at: createdAt, updated_at: updatedAt } = raw;
+  if (
+    typeof id !== "string" ||
+    typeof leadId !== "string" ||
+    typeof body !== "string" ||
+    typeof createdAt !== "string" ||
+    typeof updatedAt !== "string"
+  ) {
+    return invalid();
+  }
+  return { id, leadId, authorId: nullableString(raw.author_id), body, createdAt, updatedAt };
+}
+
+function notesPath(businessId: string, leadId: string, noteId?: string): string {
+  if (!isUuid(leadId) || (noteId !== undefined && !isUuid(noteId))) {
+    throw new ApiError("not_found", "Not found.", 404);
+  }
+  return `${businessPath(businessId)}/leads/${leadId}/notes${noteId ? `/${noteId}` : ""}`;
+}
+
+/** A lead's notes, newest first. Members only; anyone else gets a 404. */
+export async function listNotes(
+  token: string,
+  businessId: string,
+  leadId: string,
+  options: ApiOptions = {},
+): Promise<NotePage> {
+  const path = `${notesPath(businessId, leadId)}?limit=${NOTES_PER_PAGE}`;
+  const raw = (await requestJson(path, { token, timeoutMs: 8000 }, options)) as Record<string, unknown> | null;
+  const { items, total, has_more: hasMore } = raw ?? {};
+  if (!Array.isArray(items) || !Number.isInteger(total) || typeof hasMore !== "boolean") {
+    return invalid();
+  }
+  return { items: items.map(parseNote), total: total as number, hasMore };
+}
+
+/** Adds a note written by the signed-in user. */
+export async function addNote(
+  token: string,
+  businessId: string,
+  leadId: string,
+  body: string,
+  options: ApiOptions = {},
+): Promise<Note> {
+  const input = { method: "POST" as const, token, body: { body }, timeoutMs: 10_000 };
+  return parseNote(await requestJson(notesPath(businessId, leadId), input, options));
+}
+
+/** Rewrites the text of a note. Only its author may; anyone else gets a 403. */
+export async function editNote(
+  token: string,
+  businessId: string,
+  leadId: string,
+  noteId: string,
+  body: string,
+  options: ApiOptions = {},
+): Promise<Note> {
+  const input = { method: "PATCH" as const, token, body: { body }, timeoutMs: 10_000 };
+  return parseNote(await requestJson(notesPath(businessId, leadId, noteId), input, options));
+}
+
+/** Deletes a note. Its author or an owner of the business may; anyone else gets a 403. */
+export async function deleteNote(
+  token: string,
+  businessId: string,
+  leadId: string,
+  noteId: string,
+  options: ApiOptions = {},
+): Promise<void> {
+  const input = { method: "DELETE" as const, token, timeoutMs: 10_000 };
+  await requestJson(notesPath(businessId, leadId, noteId), input, options);
+}

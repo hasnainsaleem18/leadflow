@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-import { moveLeadAction } from "@/app/actions";
+import { addNoteAction, deleteNoteAction, editNoteAction, moveLeadAction } from "@/app/actions";
 import { DashboardShell } from "@/components/dashboard/shell";
 import { LeadDetail } from "@/components/leads/lead-detail";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,7 @@ export default async function LeadDetailPage({
     );
   }
 
-  const { business, lead, history } = view;
+  const { business, lead, history, notes, notesTotal, notesError } = view;
   return (
     <DashboardShell
       businessId={business.id}
@@ -58,8 +58,15 @@ export default async function LeadDetailPage({
         <LeadDetail
           lead={lead}
           history={history}
+          notes={notes}
+          notesTotal={notesTotal}
+          notesError={notesError}
           currentUserId={user.id}
+          role={business.role}
           move={moveLeadAction.bind(null, business.id, lead.id)}
+          addNote={addNoteAction.bind(null, business.id, lead.id)}
+          editNote={editNoteAction.bind(null, business.id, lead.id)}
+          deleteNote={deleteNoteAction.bind(null, business.id, lead.id)}
         />
       </div>
     </DashboardShell>

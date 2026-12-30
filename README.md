@@ -3,7 +3,7 @@
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
 **Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) is under way. You can sign up, create your business, invite people to it, set up its
-capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message, and filter them by stage, source and date received. Team members can also add notes to a lead through the API (there is no notes screen yet).
+capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message, and filter them by stage, source and date received. Team members can add, edit and delete notes on a lead, and see them with its stage moves on one activity timeline.
 
 ## What works
 - FastAPI service with `GET /health`, a consistent JSON error shape, request IDs and strict CORS
@@ -79,11 +79,18 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   the signed-in user and cannot be chosen. Only the author can edit a note; the author or an owner can
   delete it. Notes are listed newest first with `limit`/`offset` paging. A note cannot reach another
   business's lead, and the database enforces all of this too (needs the new migration)
+- Notes and activity timeline on the lead page: a box to add a note, then one list, newest first,
+  of notes, stage moves and the lead's arrival. Notes show who wrote them ("You", "A teammate" or
+  "A former team member", never an account id) and when, and whether they were edited. Authors get
+  Edit; authors and owners get Delete (with a confirmation step). Note text is plain text with its
+  line breaks, up to 5000 characters, and stays in the box if saving fails. If the notes cannot be
+  loaded the rest of the page still works and says so; only the 100 most recent notes are listed
+  (a line says when there are more)
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Notes screen on the lead page; CSV import; phone-number search
+- Editing and archiving leads; CSV import; phone-number search; paging through older notes
 - Faster search for very large businesses (today it scans one business's rows)
 - Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
