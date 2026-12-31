@@ -47,6 +47,8 @@ from app.leads import (
     Board,
     BoardColumn,
     Lead,
+    LeadArchived,
+    LeadContactMissing,
     LeadPage,
     LeadQuery,
     Stage,
@@ -300,7 +302,7 @@ class InMemoryBusinessStore:
         ]
         columns = []
         for stage in STAGES:
-            inside = [lead for lead in rows if lead.stage == stage]
+            inside = [lead for lead in rows if lead.stage == stage and lead.archived_at is None]
             inside.sort(key=lambda lead: lead.id)  # stable tie-break, as in the database
             inside.sort(key=lambda lead: lead.stage_changed_at, reverse=True)
             columns.append(
@@ -338,7 +340,29 @@ class InMemoryBusinessStore:
                     changed_at=now,
                 )
             )
-            row["stage"], row["stage_changed_at"] = stage, now
+            row["stage"], row["stage_changed_at"], row["updated_at"] = stage, now, now
+        return Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
+
+    def edit_lead(
+        self, user: UUID, business: UUID, lead: UUID, changes: dict[str, str | None]
+    ) -> Lead:
+        row = self._lead_row(user, business, lead)
+        if row["archived_at"] is not None:
+            raise LeadArchived
+        after = {**row, **changes}
+        if after["email"] is None and after["phone"] is None:
+            raise LeadContactMissing
+        row.update(changes)
+        row["updated_at"] = datetime.now(UTC)
+        return Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
+
+    def set_archived(self, user: UUID, business: UUID, lead: UUID, archived: bool) -> Lead:
+        row = self._lead_row(user, business, lead)
+        if archived != (row["archived_at"] is not None):
+            now = datetime.now(UTC)
+            row["archived_at"] = now if archived else None
+            row["archived_by"] = user if archived else None
+            row["updated_at"] = now
         return Lead(**{k: v for k, v in row.items() if k in Lead.model_fields})
 
     def stage_history(self, user: UUID, business: UUID, lead: UUID) -> list[StageChange]:
@@ -416,6 +440,9 @@ class InMemoryBusinessStore:
                 "stage": "new",
                 "stage_changed_at": now,
                 "created_at": now,
+                "updated_at": now,
+                "archived_at": None,
+                "archived_by": None,
             }
         )
 
@@ -706,7 +733,7 @@ class PostgresBusinessStore:
 
     _LEAD_COLUMNS: LiteralString = (
         "id, name, email, phone, company, message, source, duplicate_of, consented_at, "
-        "stage, stage_changed_at, created_at"
+        "stage, stage_changed_at, created_at, updated_at, archived_at"
     )
 
     _LEAD_ORDER: dict[str, LiteralString] = {
@@ -721,6 +748,10 @@ class PostgresBusinessStore:
         direction: LiteralString = "desc" if query.order == "desc" else "asc"
         where: LiteralString = "business_id = %s"
         args: list[Any] = [business]
+        if query.archived == "exclude":
+            where += " and archived_at is null"
+        elif query.archived == "only":
+            where += " and archived_at is not null"
         if query.q:
             # Literal, case-insensitive substring match: escape LIKE's own wildcards.
             pattern = "%" + re.sub(r"([\\%_])", r"\\\1", query.q) + "%"
@@ -777,7 +808,7 @@ class PostgresBusinessStore:
             self._role(db, user, business)
             counts = db.execute(
                 """select stage, count(*) as total from public.leads
-                   where business_id = %s group by stage""",
+                   where business_id = %s and archived_at is null group by stage""",
                 [business],
             ).fetchall()
             rows = db.execute(
@@ -787,7 +818,7 @@ class PostgresBusinessStore:
                                 row_number() over (
                                   partition by stage order by stage_changed_at desc, id
                                 ) as position
-                         from public.leads where business_id = %s
+                         from public.leads where business_id = %s and archived_at is null
                        ) ranked
                        where position <= %s
                        order by stage_changed_at desc, id"""
@@ -830,6 +861,67 @@ class PostgresBusinessStore:
             ).format(columns=sql.SQL(self._LEAD_COLUMNS))
             row = db.execute(query, [stage, business, lead, stage]).fetchone()
             if row is None:  # already in that stage, or no such lead
+                row = db.execute(
+                    sql.SQL(
+                        "select {columns} from public.leads where business_id = %s and id = %s"
+                    ).format(columns=sql.SQL(self._LEAD_COLUMNS)),
+                    [business, lead],
+                ).fetchone()
+            if row is None:
+                raise NotFound
+        return Lead(**row)
+
+    def edit_lead(
+        self, user: UUID, business: UUID, lead: UUID, changes: dict[str, str | None]
+    ) -> Lead:
+        # The column names come from LeadEdit's own fields, never from the request text. The
+        # `archived_at is null` condition and the database's own checks (contact required, field
+        # lengths, archived leads read-only) hold even if two people edit at once.
+        assignments = sql.SQL(", ").join(
+            sql.SQL("{} = %s").format(sql.Identifier(column)) for column in changes
+        )
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            try:
+                row = db.execute(
+                    sql.SQL(
+                        """update public.leads set {assignments}
+                           where business_id = %s and id = %s and archived_at is null
+                           returning {columns}"""
+                    ).format(assignments=assignments, columns=sql.SQL(self._LEAD_COLUMNS)),
+                    [*changes.values(), business, lead],
+                ).fetchone()
+            except errors.CheckViolation as error:
+                if error.diag.constraint_name == "leads_contact_required":
+                    raise LeadContactMissing from error
+                raise
+            if row is None:  # no such lead, or it is archived
+                current = db.execute(
+                    sql.SQL(
+                        "select {columns} from public.leads where business_id = %s and id = %s"
+                    ).format(columns=sql.SQL(self._LEAD_COLUMNS)),
+                    [business, lead],
+                ).fetchone()
+                if current is None:
+                    raise NotFound
+                raise LeadArchived
+        return Lead(**row)
+
+    def set_archived(self, user: UUID, business: UUID, lead: UUID, archived: bool) -> Lead:
+        # The database stamps the time and the person, and keeps the first time on a repeat.
+        with self._as_user(user) as db:
+            self._role(db, user, business)
+            row = db.execute(
+                sql.SQL(
+                    """update public.leads
+                       set archived_at = case when %s then now() else null end
+                       where business_id = %s and id = %s
+                         and (archived_at is not null) is distinct from %s
+                       returning {columns}"""
+                ).format(columns=sql.SQL(self._LEAD_COLUMNS)),
+                [archived, business, lead, archived],
+            ).fetchone()
+            if row is None:  # already in that state, or no such lead
                 row = db.execute(
                     sql.SQL(
                         "select {columns} from public.leads where business_id = %s and id = %s"

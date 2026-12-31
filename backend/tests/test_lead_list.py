@@ -57,6 +57,7 @@ def test_lead_fields_are_listed_and_consent_text_is_not(api: Api) -> None:
     assert set(lead) == {
         "id", "name", "email", "phone", "company", "message", "source",
         "duplicate_of", "consented_at", "stage", "stage_changed_at", "created_at",
+        "updated_at", "archived_at",
     }  # fmt: skip
     assert (lead["email"], lead["company"], lead["message"], lead["source"]) == (
         "sam@example.com", "Rivera", "Hi", "form",

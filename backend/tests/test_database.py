@@ -839,3 +839,111 @@ def test_deleting_a_lead_removes_its_notes_and_deleting_a_user_keeps_them(
     with acting_as(db, acme.owner):
         db.execute("delete from public.leads where id = %s", [acme.lead])
     assert scalar(db, "select count(*) from public.lead_notes") == 0
+
+
+# --- Editing and archiving leads ---------------------------------------------------------------
+
+
+def archive_state(db: Db, lead: UUID) -> tuple[Any, UUID | None]:
+    row = db.execute(
+        "select archived_at, archived_by from public.leads where id = %s", [lead]
+    ).fetchone()
+    assert row is not None
+    return row[0], row[1]
+
+
+def test_a_new_lead_is_not_archived(db: Db, acme: Tenant) -> None:
+    assert archive_state(db, acme.lead) == (None, None)
+
+
+def test_the_database_stamps_the_time_and_the_person_when_archiving(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        # Whatever time the caller sends, the database uses the real one.
+        db.execute("update public.leads set archived_at = '1999-01-01' where id = %s", [acme.lead])
+    stamped, by = archive_state(db, acme.lead)
+    assert by == acme.member
+    assert stamped.year != 1999 and scalar(db, "select now() - %s < interval '1 minute'", stamped)
+
+
+def test_archiving_again_keeps_the_first_time_and_person(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set archived_at = now() where id = %s", [acme.lead])
+    first = archive_state(db, acme.lead)
+    with acting_as(db, acme.owner):
+        db.execute("update public.leads set archived_at = '2030-01-01' where id = %s", [acme.lead])
+    assert archive_state(db, acme.lead) == first
+
+
+def test_restoring_clears_the_time_and_the_person(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set archived_at = now() where id = %s", [acme.lead])
+        db.execute("update public.leads set archived_at = null where id = %s", [acme.lead])
+    assert archive_state(db, acme.lead) == (None, None)
+
+
+def test_nobody_can_write_who_archived(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
+        db.execute(
+            "update public.leads set archived_by = %s where id = %s", [acme.owner, acme.lead]
+        )
+
+
+def test_an_archived_lead_refuses_edits_until_restored(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set archived_at = now() where id = %s", [acme.lead])
+    for column in ("name", "email", "phone", "company", "message"):
+        value = (
+            "+4420794609" if column == "phone" else "x@example.com" if column == "email" else "x"
+        )
+        with pytest.raises(errors.CheckViolation), acting_as(db, acme.member):
+            db.execute(
+                sql.SQL("update public.leads set {} = %s where id = %s").format(
+                    sql.Identifier(column)
+                ),
+                [value, acme.lead],
+            )
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set archived_at = null where id = %s", [acme.lead])
+        db.execute("update public.leads set name = 'Back' where id = %s", [acme.lead])
+    assert scalar(db, "select name from public.leads where id = %s", acme.lead) == "Back"
+
+
+def test_an_archived_lead_can_still_change_stage_and_take_notes(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set archived_at = now() where id = %s", [acme.lead])
+        db.execute("update public.leads set stage = 'lost' where id = %s", [acme.lead])
+    assert stage_rows(db, acme.lead) == [("new", "lost", acme.member)]
+    add_note(db, acme.member, acme)
+
+
+def test_another_tenant_cannot_archive_or_edit_my_lead(
+    db: Db, acme: Tenant, globex: Tenant
+) -> None:
+    with acting_as(db, globex.owner):
+        for query in (
+            "update public.leads set archived_at = now() where id = %s",
+            "update public.leads set name = 'Hacked' where id = %s",
+        ):
+            assert db.execute(query.encode(), [acme.lead]).rowcount == 0
+    assert archive_state(db, acme.lead) == (None, None)
+    assert scalar(db, "select name from public.leads where id = %s", acme.lead) == "Jane"
+
+
+def test_a_lead_keeps_a_way_to_reach_them_when_edited(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.CheckViolation), acting_as(db, acme.member):
+        db.execute("update public.leads set email = null where id = %s", [acme.lead])
+
+
+def test_the_archive_trigger_functions_are_not_callable_by_users(db: Db, acme: Tenant) -> None:
+    for function in ("stamp_archive", "refuse_archived_edit"):
+        with pytest.raises(errors.InsufficientPrivilege), acting_as(db, acme.owner):
+            db.execute(f"select private.{function}()".encode())
+
+
+def test_deleting_the_person_who_archived_keeps_the_lead_archived(db: Db, acme: Tenant) -> None:
+    with acting_as(db, acme.member):
+        db.execute("update public.leads set archived_at = now() where id = %s", [acme.lead])
+    db.execute("delete from public.memberships where user_id = %s", [acme.member])
+    db.execute("delete from auth.users where id = %s", [acme.member])
+    stamped, by = archive_state(db, acme.lead)
+    assert stamped is not None and by is None
