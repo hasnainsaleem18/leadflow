@@ -7,6 +7,7 @@ import {
   leadQueryString,
   parseLeadQuery,
   sortedBy,
+  withArchivedView,
   withoutFilters,
   withPage,
   withPageSize,
@@ -187,5 +188,33 @@ describe("filters", () => {
     const query = { ...DEFAULT_QUERY, q: "acme", stages: ["won" as const], page: 4 };
     expect(withSearch(query, "bob")).toMatchObject({ q: "bob", stages: ["won"], page: 1 });
     expect(withoutFilters(query)).toEqual({ ...DEFAULT_QUERY, q: "acme", page: 1 });
+  });
+});
+
+describe("archived view", () => {
+  it("is off by default and on for view=archived only", () => {
+    expect(parseLeadQuery({}).archived).toBeUndefined();
+    expect(parseLeadQuery({ view: "archived" }).archived).toBe("only");
+    for (const view of ["", "Archived", "all", "only", "archived,x"]) {
+      expect(parseLeadQuery({ view }).archived).toBeUndefined();
+    }
+    expect(parseLeadQuery({ view: ["archived", "other"] }).archived).toBe("only"); // the first one counts
+  });
+
+  it("is kept in the address and round-trips with search and sorting", () => {
+    const query = { ...DEFAULT_QUERY, archived: "only" as const, q: "acme", sort: "name" as const, order: "asc" as const };
+    const text = leadQueryString(query);
+    expect(text).toContain("view=archived");
+    expect(parseLeadQuery(Object.fromEntries(new URLSearchParams(text)))).toEqual(query);
+    expect(leadQueryString(DEFAULT_QUERY)).toBe(""); // the default link stays clean
+  });
+
+  it("switching views keeps search and filters but restarts at page 1", () => {
+    const query = { ...DEFAULT_QUERY, q: "acme", stages: ["new" as const], page: 4 };
+    const archived = withArchivedView(query, true);
+    expect(archived).toMatchObject({ archived: "only", q: "acme", stages: ["new"], page: 1 });
+    const back = withArchivedView(archived, false);
+    expect(back.archived).toBeUndefined();
+    expect(back).toMatchObject({ q: "acme", page: 1 });
   });
 });
