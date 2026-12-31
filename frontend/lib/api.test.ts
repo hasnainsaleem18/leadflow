@@ -5,9 +5,11 @@ import {
   addNote,
   createBusiness,
   deleteNote,
+  editLead,
   editNote,
   getBoard,
   getHealth,
+  setLeadArchived,
   getLead,
   getStageHistory,
   listBusinesses,
@@ -129,6 +131,8 @@ describe("listLeads", () => {
     consented_at: null,
     stage: "contacted",
     stage_changed_at: "2026-12-02T09:00:00Z",
+    updated_at: "2026-12-02T09:00:00Z",
+    archived_at: null,
     created_at: "2026-12-01T10:00:00Z",
   };
 
@@ -239,6 +243,8 @@ describe("getBoard and moveLead", () => {
     consented_at: null,
     stage: "new",
     stage_changed_at: "2026-12-02T09:00:00Z",
+    updated_at: "2026-12-02T09:00:00Z",
+    archived_at: null,
     created_at: "2026-12-01T10:00:00Z",
   };
   const columns = (overrides: Record<string, unknown> = {}) =>
@@ -418,5 +424,92 @@ describe("notes", () => {
 
   it("exports the limit the API enforces", () => {
     expect(MAX_NOTE_LENGTH).toBe(5000);
+  });
+});
+
+describe("editing and archiving leads", () => {
+  const BUSINESS = "7b0c1c7e-6a52-4f55-9a3f-1f2a3b4c5d6e";
+  const LEAD = "0f0e0d0c-0b0a-4908-8706-050403020100";
+  const wire = {
+    id: LEAD,
+    name: "Sam",
+    email: "sam@example.com",
+    phone: null,
+    company: null,
+    message: null,
+    source: "form",
+    duplicate_of: null,
+    consented_at: null,
+    stage: "new",
+    stage_changed_at: "2026-12-02T09:00:00Z",
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-31T09:00:00Z",
+    archived_at: null,
+  };
+  const options = (reply: Response, seen: { url?: string; init?: RequestInit } = {}) => ({
+    baseUrl: "http://api.test",
+    fetchImpl: (async (url: RequestInfo | URL, init?: RequestInit) => {
+      seen.url = String(url);
+      seen.init = init;
+      return reply;
+    }) as typeof fetch,
+  });
+
+  it("sends only the changed fields to the lead's own address", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const lead = await editLead("tok", BUSINESS, LEAD, { company: null, name: "Samuel" }, options(
+      new Response(JSON.stringify({ ...wire, name: "Samuel" })),
+      seen,
+    ));
+    expect(seen.url).toBe(`http://api.test/businesses/${BUSINESS}/leads/${LEAD}`);
+    expect(seen.init?.method).toBe("PATCH");
+    expect(JSON.parse(String(seen.init?.body))).toEqual({ company: null, name: "Samuel" });
+    expect(lead).toMatchObject({ name: "Samuel", archivedAt: null, updatedAt: wire.updated_at });
+  });
+
+  it("archives and restores with POST and reads the archive time", async () => {
+    const seen: { url?: string; init?: RequestInit } = {};
+    const archived = await setLeadArchived("tok", BUSINESS, LEAD, true, options(
+      new Response(JSON.stringify({ ...wire, archived_at: "2026-12-31T10:00:00Z" })),
+      seen,
+    ));
+    expect(seen.url).toBe(`http://api.test/businesses/${BUSINESS}/leads/${LEAD}/archive`);
+    expect(seen.init?.method).toBe("POST");
+    expect(archived.archivedAt).toBe("2026-12-31T10:00:00Z");
+    await setLeadArchived("tok", BUSINESS, LEAD, false, options(new Response(JSON.stringify(wire)), seen));
+    expect(seen.url).toBe(`http://api.test/businesses/${BUSINESS}/leads/${LEAD}/restore`);
+  });
+
+  it("refuses an id that is not a UUID before calling the API", async () => {
+    let called = false;
+    const fetchImpl: typeof fetch = async () => {
+      called = true;
+      return new Response("{}");
+    };
+    await expect(editLead("tok", BUSINESS, "../x", { name: "x" }, { fetchImpl })).rejects.toMatchObject({ status: 404 });
+    await expect(setLeadArchived("tok", BUSINESS, "../x", true, { fetchImpl })).rejects.toMatchObject({ status: 404 });
+    expect(called).toBe(false);
+  });
+
+  it("keeps the API's error code, so the screen can explain an archived lead", async () => {
+    const reply = new Response(JSON.stringify({ error: { code: "lead_archived", message: "no" } }), { status: 409 });
+    await expect(editLead("tok", BUSINESS, LEAD, { name: "x" }, options(reply))).rejects.toMatchObject({
+      code: "lead_archived",
+      status: 409,
+    });
+  });
+
+  it("rejects a lead with no update time as an unexpected response", async () => {
+    const { updated_at: _gone, ...broken } = wire;
+    await expect(setLeadArchived("tok", BUSINESS, LEAD, true, options(new Response(JSON.stringify(broken))))).rejects.toMatchObject({
+      code: "invalid_response",
+    });
+  });
+
+  it("asks only for archived leads when the query says so", async () => {
+    const seen: { url?: string } = {};
+    const empty = new Response(JSON.stringify({ items: [], page: 1, page_size: 10, total: 0, has_more: false }));
+    await listLeads("tok", BUSINESS, { page: 1, pageSize: 10, sort: "name", order: "asc", archived: "only" }, options(empty, seen));
+    expect(seen.url).toContain("&archived=only");
   });
 });

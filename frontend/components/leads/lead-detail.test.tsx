@@ -17,6 +17,8 @@ const lead: Lead = {
   consentedAt: "2026-12-01T10:00:00Z",
   stage: "qualified",
   stageChangedAt: "2026-12-03T10:00:00Z",
+  updatedAt: "2026-12-03T10:00:00Z",
+  archivedAt: null,
   createdAt: "2026-12-01T10:00:00Z",
 };
 const history: StageChange[] = [
@@ -48,6 +50,8 @@ function render(
       currentUserId="me"
       role={options.role ?? "member"}
       move={idle}
+      editLead={idle}
+      archiveLead={idle}
       addNote={idle}
       editNote={idle}
       deleteNote={idle}
@@ -168,5 +172,24 @@ describe("LeadDetail", () => {
   it("copes with a very long unbroken note by letting it wrap", () => {
     const html = render(lead, [], { notes: [note("n", "me", "w".repeat(5000), "2026-12-04T10:00:00Z")] });
     expect(html).toContain("break-words");
+  });
+
+  it("offers editing and archiving for an active lead", () => {
+    const html = render(lead, history);
+    expect(html).toContain("Edit details");
+    expect(html).toContain("Archive lead");
+    expect(html).not.toContain("Restore lead");
+    expect(html).not.toContain("Archived on");
+  });
+
+  it("shows an archived lead as read-only, with a way back", () => {
+    const html = render({ ...lead, archivedAt: "2026-12-31T09:30:00Z" }, history);
+    const text = words(html);
+    expect(text).toContain("Archived on 31 Dec 2026, 09:30 UTC");
+    expect(text).toContain("cannot be edited until you restore it");
+    expect(html).toContain("Restore lead");
+    expect(html).not.toContain("Edit details");
+    expect(html).not.toContain("Archive lead");
+    expect(text).toContain("Hello need a quote"); // still readable
   });
 });

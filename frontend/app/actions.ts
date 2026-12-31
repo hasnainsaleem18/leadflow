@@ -13,7 +13,7 @@ import { safeNextPath } from "@/lib/auth/validation";
 import { businessApi } from "@/lib/businesses/api";
 import { handleCreateBusiness, type OnboardingState } from "@/lib/businesses/service";
 import { formApi } from "@/lib/forms/api";
-import { boardApi, notesApi } from "@/lib/leads/api";
+import { boardApi, leadEditApi, notesApi } from "@/lib/leads/api";
 import {
   handleAddNote,
   handleDeleteNote,
@@ -21,6 +21,7 @@ import {
   type NoteState,
 } from "@/lib/leads/notes";
 import { handleMoveLead, type MoveState } from "@/lib/leads/board";
+import { handleArchive, handleEditLead, type ArchiveState, type EditState } from "@/lib/leads/edit";
 import { handleRotateKey, handleSaveForm, type FormSettingsState } from "@/lib/forms/service";
 import { inviteApi } from "@/lib/invites/api";
 import {
@@ -194,5 +195,37 @@ export async function deleteNoteAction(
   const user = await noteUser(businessId, leadId);
   const state = await handleDeleteNote(notesApi(user.accessToken), businessId, leadId, noteId);
   if (state.status === "done") revalidatePath(`/leads/${businessId}/${leadId}`);
+  return state;
+}
+
+// Both actions re-check the session, and the API decides: a lead of another business is a 404.
+function refreshLead(businessId: string, leadId: string): void {
+  revalidatePath(`/leads/${businessId}`);
+  revalidatePath(`/leads/${businessId}/${leadId}`);
+  revalidatePath(`/board/${businessId}`);
+}
+
+export async function editLeadAction(
+  businessId: string,
+  leadId: string,
+  _prev: EditState,
+  data: FormData,
+): Promise<EditState> {
+  const user = await noteUser(businessId, leadId);
+  const state = await handleEditLead(leadEditApi(user.accessToken), businessId, leadId, data);
+  if (state.status === "done") refreshLead(businessId, leadId);
+  return state;
+}
+
+export async function archiveLeadAction(
+  businessId: string,
+  leadId: string,
+  archived: boolean,
+  _prev: ArchiveState,
+  _data: FormData,
+): Promise<ArchiveState> {
+  const user = await noteUser(businessId, leadId);
+  const state = await handleArchive(leadEditApi(user.accessToken), businessId, leadId, archived);
+  if (state.status === "done") refreshLead(businessId, leadId);
   return state;
 }

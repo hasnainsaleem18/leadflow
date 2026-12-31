@@ -30,6 +30,8 @@ function lead(n: number): Lead {
     consentedAt: null,
     stage: "new",
     stageChangedAt: "2026-12-01T10:00:00Z",
+    updatedAt: "2026-12-01T10:00:00Z",
+    archivedAt: null,
     createdAt: "2026-12-01T10:00:00Z",
   };
 }

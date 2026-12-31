@@ -1,6 +1,7 @@
 import {
   addNote,
   deleteNote,
+  editLead,
   editNote,
   getBoard,
   getBusiness,
@@ -9,9 +10,11 @@ import {
   listLeads,
   listNotes,
   moveLead,
+  setLeadArchived,
 } from "@/lib/api";
 import type { DetailApi } from "@/lib/leads/detail";
 import type { BoardApi } from "@/lib/leads/board";
+import type { LeadEditApi } from "@/lib/leads/edit";
 import type { NotesApi } from "@/lib/leads/notes";
 import type { LeadsApi } from "@/lib/leads/service";
 
@@ -46,5 +49,13 @@ export function notesApi(accessToken: string): NotesApi {
     add: (businessId, leadId, body) => addNote(accessToken, businessId, leadId, body),
     edit: (businessId, leadId, noteId, body) => editNote(accessToken, businessId, leadId, noteId, body),
     remove: (businessId, leadId, noteId) => deleteNote(accessToken, businessId, leadId, noteId),
+  };
+}
+
+export function leadEditApi(accessToken: string): LeadEditApi {
+  return {
+    edit: (businessId, leadId, changes) => editLead(accessToken, businessId, leadId, changes),
+    setArchived: (businessId, leadId, archived) =>
+      setLeadArchived(accessToken, businessId, leadId, archived),
   };
 }

@@ -287,6 +287,10 @@ export interface Lead {
   /** When the lead entered its current stage (its creation time until it is first moved). */
   stageChangedAt: string;
   createdAt: string;
+  /** The last change to the lead's details, stage or archive state. */
+  updatedAt: string;
+  /** When the lead was archived; null while it is active. Archived leads cannot be edited. */
+  archivedAt: string | null;
 }
 
 export interface LeadPage {
@@ -312,6 +316,8 @@ export interface LeadQuery {
   /** First and last day (YYYY-MM-DD, UTC, both included) a lead may have arrived. */
   from?: string;
   to?: string;
+  /** "only" lists archived leads instead of the active ones; absent means active leads. */
+  archived?: "only";
 }
 
 export type LeadSource = "manual" | "form" | "import" | "api";
@@ -330,10 +336,12 @@ function nullableString(value: unknown): string | null {
 function parseLead(value: unknown): Lead {
   const raw = (value ?? {}) as Record<string, unknown>;
   const { id, name, source, stage, stage_changed_at: stageChangedAt, created_at: createdAt } = raw;
+  const updatedAt = raw.updated_at;
   if (
     typeof id !== "string" ||
     typeof name !== "string" ||
     typeof createdAt !== "string" ||
+    typeof updatedAt !== "string" ||
     typeof stageChangedAt !== "string" ||
     !SOURCES.includes(source as (typeof SOURCES)[number]) ||
     !LEAD_STAGES.includes(stage as LeadStage)
@@ -353,6 +361,8 @@ function parseLead(value: unknown): Lead {
     stage: stage as LeadStage,
     stageChangedAt,
     createdAt,
+    updatedAt,
+    archivedAt: nullableString(raw.archived_at),
   };
 }
 
@@ -395,6 +405,7 @@ export async function listLeads(
   for (const source of query.sources ?? []) params.append("source", source);
   if (query.from) params.set("created_from", query.from);
   if (query.to) params.set("created_to", query.to);
+  if (query.archived) params.set("archived", query.archived);
   const path = `${businessPath(businessId)}/leads?${params}`;
   return parseLeadPage(await requestJson(path, { token, timeoutMs: 8000 }, options));
 }
@@ -462,6 +473,46 @@ export async function moveLead(
   const input = { method: "PATCH" as const, token, body: { stage }, timeoutMs: 10_000 };
   const path = `${businessPath(businessId)}/leads/${leadId}/stage`;
   return parseLead(await requestJson(path, input, options));
+}
+
+/** The contact details of a lead that may be changed. Only the fields present are changed;
+ * null clears an optional one. */
+export interface LeadEdit {
+  name?: string;
+  email?: string | null;
+  phone?: string | null;
+  company?: string | null;
+  message?: string | null;
+}
+
+/** Changes a lead's contact details and returns it. Any member may; an archived lead answers 409
+ * (`lead_archived`) and a lead of another business 404. */
+export async function editLead(
+  token: string,
+  businessId: string,
+  leadId: string,
+  changes: LeadEdit,
+  options: ApiOptions = {},
+): Promise<Lead> {
+  if (!isUuid(leadId)) throw new ApiError("not_found", "Not found.", 404);
+  const input = { method: "PATCH" as const, token, body: changes, timeoutMs: 10_000 };
+  return parseLead(await requestJson(`${businessPath(businessId)}/leads/${leadId}`, input, options));
+}
+
+/** Archives (hides from the list and board) or restores a lead. Repeating either is harmless. */
+export async function setLeadArchived(
+  token: string,
+  businessId: string,
+  leadId: string,
+  archived: boolean,
+  options: ApiOptions = {},
+): Promise<Lead> {
+  if (!isUuid(leadId)) throw new ApiError("not_found", "Not found.", 404);
+  const input = { method: "POST" as const, token, timeoutMs: 10_000 };
+  const action = archived ? "archive" : "restore";
+  return parseLead(
+    await requestJson(`${businessPath(businessId)}/leads/${leadId}/${action}`, input, options),
+  );
 }
 
 /** One recorded move of a lead between stages. */

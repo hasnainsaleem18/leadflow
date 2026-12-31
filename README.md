@@ -2,7 +2,7 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development; accounts and lead capture (weeks 1-2) are complete and the pipeline dashboard (week 3) is under way. You can sign up, create your business, invite people to it, set up its
+**Status:** early development; accounts and lead capture (weeks 1-2) and the pipeline dashboard (week 3) are complete, and notes, editing and import (week 4) are under way. You can sign up, create your business, invite people to it, set up its
 capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message, and filter them by stage, source and date received. Team members can add, edit and delete notes on a lead, and see them with its stage moves on one activity timeline.
 
 ## What works
@@ -86,11 +86,18 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   line breaks, up to 5000 characters, and stays in the box if saving fails. If the notes cannot be
   loaded the rest of the page still works and says so; only the 100 most recent notes are listed
   (a line says when there are more)
+- Edit and archive: on the lead page, **Edit details** changes the name, email, phone, company and
+  message (each checked beside its field; an email or phone must remain), and **Archive lead** hides
+  the lead from the list and the board without deleting anything (its notes and history are kept).
+  The lead table has **Active** and **Archived** views, and an archived lead can be **restored**. An
+  archived lead's details are read-only until it is restored. API: `PATCH /businesses/{id}/leads/{lead_id}`,
+  `POST .../archive`, `POST .../restore`, and `archived=exclude|only|include` on the list. The database
+  stamps who archived a lead and when (needs the new migration)
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- Editing and archiving leads; CSV import; phone-number search; paging through older notes
+- CSV import and export; phone-number search; paging through older notes; permanent deletion of a lead
 - Faster search for very large businesses (today it scans one business's rows)
 - Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
@@ -233,6 +240,22 @@ curl -H "Authorization: Bearer $TOKEN" \
 The first answers 201 with the note (`id`, `author_id`, `body`, `created_at`, `updated_at`); the second
 answers `{"items": [...], "total": 1, "has_more": false}`. Editing someone else's note is a 403. Apply
 `supabase/migrations/20261229000000_lead_notes.sql` first (`scripts/test-db.sh` does this itself).
+
+To edit, archive and restore a lead (apply `supabase/migrations/20261231000000_lead_archive.sql` first):
+
+```bash
+curl -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"company": "Rivera Ltd", "phone": null}' \
+  http://localhost:8000/businesses/<business-id>/leads/<lead-id>
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  http://localhost:8000/businesses/<business-id>/leads/<lead-id>/archive
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://localhost:8000/businesses/<business-id>/leads?archived=only"
+```
+
+Each answers with the lead (which now has `updated_at` and `archived_at`). Send only the fields to
+change; `null` clears an optional one. Editing an archived lead is a 409 `lead_archived`; removing both
+email and phone is a 422.
 
 To try duplicate detection, submit a lead, then another with the same email and a different message.
 `select name, message, duplicate_of from leads` shows the second pointing at the first.

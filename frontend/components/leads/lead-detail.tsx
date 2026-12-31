@@ -1,3 +1,5 @@
+import { ArchiveLeadForm, type ArchiveAction } from "@/components/leads/archive-lead-form";
+import { EditLeadForm, type EditLeadAction } from "@/components/leads/edit-lead-form";
 import { MoveLeadForm } from "@/components/leads/move-lead-form";
 import { AddNoteForm, type NoteAction } from "@/components/leads/note-form";
 import type { NoteItemAction } from "@/components/leads/note-item";
@@ -48,6 +50,8 @@ export function LeadDetail({
   currentUserId,
   role,
   move,
+  editLead,
+  archiveLead,
   addNote,
   editNote,
   deleteNote,
@@ -60,11 +64,15 @@ export function LeadDetail({
   currentUserId: string | null;
   role: "owner" | "member";
   move: MoveAction;
+  editLead: EditLeadAction;
+  /** Archives the lead, or restores it when it is archived. */
+  archiveLead: ArchiveAction;
   addNote: NoteAction;
   editNote: NoteItemAction;
   deleteNote: NoteItemAction;
 }) {
   const consent = consentLabel(lead, formatDate);
+  const archived = lead.archivedAt !== null;
   return (
     <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
       <div className="grid content-start gap-4">
@@ -73,7 +81,14 @@ export function LeadDetail({
             <h1 className="break-words text-xl font-semibold">{lead.name}</h1>
             <Badge variant={stageTone(lead.stage)}>{stageLabel(lead.stage)}</Badge>
             {lead.duplicateOf && <Badge variant="outline">Repeat enquiry</Badge>}
+            {archived && <Badge variant="outline">Archived</Badge>}
           </div>
+          {archived && lead.archivedAt && (
+            <p role="status" className="rounded-md border border-dashed p-2 text-sm">
+              Archived on <time dateTime={lead.archivedAt}>{formatDateTime(lead.archivedAt)}</time>. It is hidden
+              from the list and the board, and its details cannot be edited until you restore it.
+            </p>
+          )}
           <dl className="grid gap-3 sm:grid-cols-2">
             <Field label="Email">{lead.email ?? "-"}</Field>
             <Field label="Phone">{lead.phone ?? "-"}</Field>
@@ -87,6 +102,7 @@ export function LeadDetail({
             </Field>
           </dl>
           {consent && <p className="text-xs text-muted-foreground">{consent}.</p>}
+          {!archived && <EditLeadForm lead={lead} action={editLead} />}
         </Card>
 
         <Card className="grid gap-2 p-4">
@@ -130,6 +146,10 @@ export function LeadDetail({
         <Card className="grid gap-2 p-4">
           <h2 className="text-sm font-semibold">Move to a stage</h2>
           <MoveLeadForm action={move} leadId={lead.id} leadName={lead.name} current={lead.stage} />
+        </Card>
+        <Card className="grid gap-2 p-4">
+          <h2 className="text-sm font-semibold">{archived ? "Archived" : "Archive"}</h2>
+          <ArchiveLeadForm archived={archived} leadName={lead.name} action={archiveLead} />
         </Card>
       </div>
     </div>

@@ -60,6 +60,7 @@ export function parseLeadQuery(params: Params): LeadQuery {
   let to = cleanDay(first(params.to));
   if (from && to && from > to) from = to = undefined; // a backwards range means nothing
   return {
+    ...(first(params.view) === "archived" ? { archived: "only" as const } : {}),
     ...(q ? { q } : {}),
     ...(stages.length ? { stages } : {}),
     ...(sources.length ? { sources } : {}),
@@ -75,6 +76,7 @@ export function parseLeadQuery(params: Params): LeadQuery {
 /** The query string for a query, leaving out anything that is the default. */
 export function leadQueryString(query: LeadQuery): string {
   const params = new URLSearchParams();
+  if (query.archived) params.set("view", "archived");
   if (query.q) params.set("q", query.q);
   for (const stage of query.stages ?? []) params.append("stage", stage);
   for (const source of query.sources ?? []) params.append("source", source);
@@ -114,4 +116,10 @@ export function withPage(query: LeadQuery, page: number): LeadQuery {
 
 export function withPageSize(query: LeadQuery, pageSize: number): LeadQuery {
   return { ...query, pageSize, page: 1 };
+}
+
+/** Switches between active leads and archived ones. The search and filters are kept; paging restarts. */
+export function withArchivedView(query: LeadQuery, archived: boolean): LeadQuery {
+  const { archived: _old, ...rest } = query;
+  return { ...rest, ...(archived ? { archived: "only" as const } : {}), page: 1 };
 }

@@ -35,6 +35,7 @@ export function LeadSearch({ businessId, query }: { businessId: string; query: L
       aria-label="Search leads"
       className="flex flex-wrap items-center gap-2"
     >
+      {query.archived && <input type="hidden" name="view" value="archived" />}
       {query.pageSize !== 25 && <input type="hidden" name="size" value={query.pageSize} />}
       {query.sort !== "created_at" && <input type="hidden" name="sort" value={query.sort} />}
       {query.order !== "desc" && <input type="hidden" name="order" value={query.order} />}

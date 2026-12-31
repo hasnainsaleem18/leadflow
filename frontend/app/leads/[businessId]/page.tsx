@@ -8,7 +8,7 @@ import { Pagination } from "@/components/leads/pagination";
 import { Button } from "@/components/ui/button";
 import { isUuid } from "@/lib/api";
 import { leadsApi } from "@/lib/leads/api";
-import { hasFilters, parseLeadQuery } from "@/lib/leads/query";
+import { hasFilters, leadQueryString, parseLeadQuery, withArchivedView } from "@/lib/leads/query";
 import { loadLeads } from "@/lib/leads/service";
 import { getSignedInUser } from "@/lib/supabase/server";
 
@@ -45,6 +45,7 @@ export default async function LeadsPage({
   }
 
   const { business, leads } = view;
+  const archivedView = view.query.archived === "only";
   const filtering = hasFilters(view.query);
   const searching = Boolean(view.query.q) || filtering;
   const matchText = view.query.q
@@ -64,9 +65,23 @@ export default async function LeadsPage({
           <p className="text-sm text-muted-foreground" aria-live="polite">
             {searching
               ? `${leads.total === 1 ? "1 lead matches" : `${leads.total} leads match`} ${matchText}.`
-              : `${leads.total === 1 ? "1 lead" : `${leads.total} leads`} in total.`}
+              : archivedView
+                ? `${leads.total === 1 ? "1 archived lead" : `${leads.total} archived leads`}.`
+                : `${leads.total === 1 ? "1 lead" : `${leads.total} leads`} in total.`}
           </p>
         </div>
+        <nav aria-label="Which leads" className="flex gap-2">
+          <Button asChild size="sm" variant={archivedView ? "outline" : "default"}>
+            <Link href={`/leads/${business.id}${leadQueryString(withArchivedView(view.query, false))}`} aria-current={archivedView ? undefined : "page"}>
+              Active
+            </Link>
+          </Button>
+          <Button asChild size="sm" variant={archivedView ? "default" : "outline"}>
+            <Link href={`/leads/${business.id}${leadQueryString(withArchivedView(view.query, true))}`} aria-current={archivedView ? "page" : undefined}>
+              Archived
+            </Link>
+          </Button>
+        </nav>
         {(leads.total > 0 || searching) && <LeadSearch businessId={business.id} query={view.query} />}
         {leads.total === 0 && searching ? (
           <div className="grid gap-2 rounded-md border border-dashed p-8 text-center">
@@ -76,6 +91,13 @@ export default async function LeadsPage({
                 ? "Try fewer filters or a wider date range. "
                 : ""}
               Check the spelling, or try part of a name, an email address, a company or a word from the message.
+            </p>
+          </div>
+        ) : leads.total === 0 && archivedView ? (
+          <div className="grid gap-2 rounded-md border border-dashed p-8 text-center">
+            <p className="font-medium">No archived leads</p>
+            <p className="text-sm text-muted-foreground">
+              Open a lead and choose Archive lead to tidy it away without deleting it.
             </p>
           </div>
         ) : leads.total === 0 ? (

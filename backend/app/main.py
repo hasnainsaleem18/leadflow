@@ -13,6 +13,7 @@ from app.config import Settings
 from app.errors import install_error_handling
 from app.forms import install_form_errors, public_router
 from app.forms import router as forms_router
+from app.leads import install_lead_errors
 from app.leads import router as leads_router
 from app.notes import router as notes_router
 from app.protection import Limit, ProtectionMiddleware, RateLimiter
@@ -50,6 +51,7 @@ def create_app(
     install_error_handling(app)
     install_business_errors(app)
     install_form_errors(app)
+    install_lead_errors(app)
     app.include_router(businesses_router)
     app.include_router(invites_router)
     app.include_router(forms_router)
