@@ -585,3 +585,41 @@ Screen: the lead detail page. No new routes or tables; it uses the Day 22 notes 
   older notes is not built. Saving a note refreshes the whole page rather than updating in place.
   The component tests render to static markup, so the interactive states (editing, confirming) are
   covered by their logic tests but have not been exercised in a real browser in this build.
+
+## Editing and archiving leads (Day 24)
+Routes: `PATCH /businesses/{id}/leads/{lead_id}`, `POST .../archive`, `POST .../restore`; `archived=exclude|only|include` on the list. Migration: `20261231000000_lead_archive.sql`. Screens: the lead page (Edit details, Archive / Restore) and the Active / Archived switch on the lead table.
+
+- **Problem:** people mistype details and need to fix them; leads that are spam, finished or
+  duplicated need to leave the working views without destroying their notes and history.
+- **Choice: archive, not delete.** Two columns on `leads` (`archived_at`, `archived_by`), no new table.
+  Deleting a lead cascades to its notes and stage history and cannot be undone, so real deletion
+  (with export) waits for Day 49. Archived leads keep every link: repeat enquiries still point at them
+  and a new enquiry from the same person is still linked to the archived original.
+- **Choice: the database stamps who and when.** Members may set `archived_at`; a trigger replaces the
+  value with `now()`, records `auth.uid()` in `archived_by`, keeps the first time and person on a repeat,
+  and clears both on restore. Nobody can back-date or attribute an archive, and `archived_by` has no
+  update grant. The API exposes only `archived_at`.
+- **Choice: archived means read-only for details, not frozen.** The edit route answers 409
+  `lead_archived`, and a second trigger refuses detail edits in the database too, so a client that
+  skips the API cannot change an archived lead. Stage moves and notes stay allowed: the reason a
+  lead was archived ("spam", "went with a competitor") is exactly a note people want to add, and
+  moving to "lost" first or after is harmless. If this proves confusing, the cheap change is to refuse
+  those too.
+- **Choice: hidden by default, asked for by name.** The list excludes archived leads unless
+  `archived=only` or `include`; the board never shows them, and its column counts leave them out so a
+  count always matches the cards. Search and filters apply inside the chosen view. The list's `total`
+  agrees with what is shown.
+- **Edits are partial, validated like the public form, and never touch other fields.** Same limits and
+  trimming as the capture form (name 1-200 on one line, email lowercased, phone pattern, message
+  5000 with line breaks). `null` (or blank for company and message) clears a field; the name cannot be
+  cleared; the lead must keep an email or a phone number (422). Unknown fields, including the stage,
+  source, consent, duplicate link and archive state, are refused (422), not ignored. The consent
+  record is never changed by an edit.
+- **Known limits:** (1) Editing an email or phone does not recompute `duplicate_of`; the link records
+  what was true when the enquiry arrived, and re-linking would silently merge or split people.
+  (2) The web form sends all five fields every time, so two people editing different fields of one lead
+  at the same moment overwrite each other (last write wins; there is no version check). (3) No edit
+  history is kept, only `updated_at`. (4) Archive and restore are not shown on the activity timeline.
+- **Cost:** a partial index `(business_id, created_at desc) where archived_at is null` keeps the default
+  list fast; the schema change only adds columns, so the previous API version still works against it.
+

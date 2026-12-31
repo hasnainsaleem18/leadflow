@@ -36,7 +36,7 @@ One item per day, in order. Dates are targets; the next unchecked item is always
 
 - [x] Day 22 (29 Dec 2026): Notes API with author and timestamps
 - [x] Day 23 (30 Dec 2026): Notes and activity timeline on lead detail
-- [ ] Day 24 (31 Dec 2026): Edit and archive leads
+- [x] Day 24 (31 Dec 2026): Edit and archive leads
 - [ ] Day 25 (01 Jan 2027): CSV import: parsing, validation and per-row error report
 - [ ] Day 26 (02 Jan 2027): CSV import: column mapping and preview screen
 - [ ] Day 27 (03 Jan 2027): CSV export safe against spreadsheet formula injection
