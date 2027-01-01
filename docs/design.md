@@ -623,3 +623,53 @@ Routes: `PATCH /businesses/{id}/leads/{lead_id}`, `POST .../archive`, `POST .../
 - **Cost:** a partial index `(business_id, created_at desc) where archived_at is null` keeps the default
   list fast; the schema change only adds columns, so the previous API version still works against it.
 
+
+## CSV import (Day 25)
+**Problem.** A business arrives with leads in a spreadsheet. Importing them must not let one typo
+poison the list, must not create duplicates when a corrected file is uploaded again, and must not
+become a way to get around the rules the public form enforces.
+
+**Choices.**
+- **One rule set.** Each row is validated with the same `NewLead` model as the public form, so
+  limits (lengths, email and phone shapes, no control characters, "email or phone") cannot drift
+  apart. Cost: messages are translated from the validator's error types, so a new kind of error
+  shows as a generic "Not valid." until it is added to `_friendly`.
+- **All or nothing by default** (`on_error=reject`). Half an import is hard to retry: uploading the
+  corrected file would repeat the good rows. `on_error=skip` is there for people who prefer it, and
+  `dry_run=true` checks a file and saves nothing (the preview screen on Day 26 builds on it).
+  Cost: one bad row blocks the file until it is fixed or skipped.
+- **The report names rows and fields, never values.** Rows are numbered as a spreadsheet shows
+  them (header = row 1; a quoted cell with line breaks is still one row). Lead data is personal
+  data, and a report is logged and pasted into tickets. At most 100 problems are listed, with the
+  true count of bad rows next to them.
+- **Whole-file problems are errors, not reports**: not UTF-8 (a BOM is fine), binary data, an
+  unclosed quote, no header or no rows, no `name` column, neither `email` nor `phone`, two columns
+  meaning the same field, more than 100 columns or 1000 rows. They are a 422 with a code, because
+  there is no row to point at. Mapping headers by hand comes with the Day 26 screen; until then
+  headers are matched by a fixed list of spellings (`COLUMN_ALIASES`) and unknown columns are
+  ignored and listed, so nothing is dropped silently.
+- **Repeats are kept and linked**, as for the form (Day 11): a row whose email or phone matches an
+  earlier lead of that business (or an earlier row of the same file) is stored with `duplicate_of`
+  pointing at the first one, and the report counts them. Only `public.import_leads()` can set that
+  link, because signed-in users have no grant on the column. The function is `security definer`,
+  so it first checks the caller is a member (an outsider gets a 42501, which the API shows as the
+  same 404 as an unknown business, even for a dry run or an empty file). It takes the same advisory
+  lock as the form, so a form submission and an import cannot miss each other. Rows get
+  `clock_timestamp()`, so file order is arrival order.
+- **Atomic in the database.** One call is one transaction, so a failing row (which the API should
+  already have caught) undoes the whole import. The API sends at most 1000 rows; the function
+  refuses more, and refuses anything that is not a JSON array.
+- **Formulas are data.** A cell starting with `=`, `+`, `-` or `@` is stored unchanged, because
+  editing user data on the way in would corrupt it. The risk is in spreadsheets that open an
+  export, so export (Day 27) neutralises such cells. Lead text is already shown as plain text.
+- **A larger body cap for this one route.** Other routes keep the 64 KiB cap; the import accepts
+  1 MiB (`LEADFLOW_MAX_IMPORT_BYTES`), matched by path in the same middleware before the body is
+  read. The route needs a sign-in, but the cap applies before authentication, so an anonymous
+  caller can make the server read up to 1 MiB per request; the per-address limits of the public
+  routes do not cover this route. Known limit; a reverse proxy should also cap bodies.
+- **The body is the file** (`text/csv`, also `text/plain`), not a multipart upload: no extra
+  dependency and nothing to parse twice. Anything else is a 415.
+
+**Not done yet.** No screen (Day 26), no column mapping, no per-lead import history or undo: imported
+leads are ordinary leads with source `import`, and can be archived one by one. A very large paste
+is limited to 1000 leads per request, so bigger files must be split.

@@ -947,3 +947,63 @@ def test_deleting_the_person_who_archived_keeps_the_lead_archived(db: Db, acme: 
     db.execute("delete from auth.users where id = %s", [acme.member])
     stamped, by = archive_state(db, acme.lead)
     assert stamped is not None and by is None
+
+
+# --- Bulk import (public.import_leads) ------------------------------------------------------
+
+
+def _import(db: Db, business: UUID, entries: list[dict[str, str]]) -> Any:
+    return db.execute(
+        "select imported_count, duplicate_count from public.import_leads(%s, %s::jsonb)",
+        [business, json.dumps(entries)],
+    ).fetchone()
+
+
+def test_import_is_refused_to_people_outside_the_business(
+    db: Db, acme: Tenant, globex: Tenant
+) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, globex.owner):
+        _import(db, acme.business, [{"name": "Eve", "email": "eve@example.com"}])
+    assert (
+        scalar(db, "select count(*) from public.leads where business_id = %s", acme.business) == 1
+    )
+
+
+def test_import_is_refused_to_anonymous_callers(db: Db, acme: Tenant) -> None:
+    with pytest.raises(errors.InsufficientPrivilege), acting_as(db, None, "anon"):
+        _import(db, acme.business, [{"name": "Eve", "email": "eve@example.com"}])
+
+
+def test_import_links_repeats_and_stamps_the_source(db: Db, acme: Tenant) -> None:
+    entries = [
+        {"name": "Jane again", "email": "JANE@example.com"},  # matches the existing lead
+        {"name": "Ann", "phone": "555 0100"},
+        {"name": "Ann twice", "phone": "555.0100"},
+    ]
+    with acting_as(db, acme.member):
+        assert _import(db, acme.business, entries) == (3, 2)
+    rows = db.execute(
+        "select name, source, duplicate_of from public.leads "
+        "where business_id = %s and source = 'import' order by created_at",
+        [acme.business],
+    ).fetchall()
+    assert [r[0] for r in rows] == ["Jane again", "Ann", "Ann twice"]  # file order is kept
+    assert rows[0][2] == acme.lead and rows[1][2] is None
+    ann = scalar(db, "select id from public.leads where name = 'Ann'")
+    assert rows[2][2] == ann
+
+
+def test_a_bad_entry_rolls_the_whole_import_back(db: Db, acme: Tenant) -> None:
+    entries = [{"name": "Ok", "email": "ok@example.com"}, {"name": "No contact"}]
+    with pytest.raises(errors.CheckViolation), acting_as(db, acme.member):
+        _import(db, acme.business, entries)
+    db.rollback()  # the function call was one transaction, so nothing of it remains
+    assert scalar(db, "select count(*) from public.leads where name = 'Ok'") == 0
+
+
+def test_import_has_a_size_limit_and_needs_an_array(db: Db, acme: Tenant) -> None:
+    many = [{"name": f"P{i}", "email": f"p{i}@example.com"} for i in range(1001)]
+    with pytest.raises(errors.InvalidParameterValue), acting_as(db, acme.owner):
+        _import(db, acme.business, many)
+    with pytest.raises(errors.InvalidParameterValue), acting_as(db, acme.owner):
+        db.execute("select * from public.import_leads(%s, '{}'::jsonb)", [acme.business])

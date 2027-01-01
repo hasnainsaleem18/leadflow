@@ -13,6 +13,8 @@ from app.config import Settings
 from app.errors import install_error_handling
 from app.forms import install_form_errors, public_router
 from app.forms import router as forms_router
+from app.imports import install_import_errors
+from app.imports import router as imports_router
 from app.leads import install_lead_errors
 from app.leads import router as leads_router
 from app.notes import router as notes_router
@@ -45,6 +47,7 @@ def create_app(
     app.add_middleware(
         ProtectionMiddleware,
         max_body_bytes=settings.max_body_bytes,
+        max_import_bytes=settings.max_import_bytes,
         requests=RateLimiter(Limit(settings.public_requests_per_minute, 60)),
         submissions=RateLimiter(Limit(settings.public_submissions_per_10_minutes, 600)),
     )
@@ -52,9 +55,11 @@ def create_app(
     install_business_errors(app)
     install_form_errors(app)
     install_lead_errors(app)
+    install_import_errors(app)
     app.include_router(businesses_router)
     app.include_router(invites_router)
     app.include_router(forms_router)
+    app.include_router(imports_router)  # before leads: '/leads/import' is not a lead id
     app.include_router(leads_router)
     app.include_router(notes_router)
     app.include_router(public_router)

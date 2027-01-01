@@ -2,7 +2,7 @@
 
 Lead capture, scoring and follow-up for small businesses, so enquiries don't go cold.
 
-**Status:** early development; accounts and lead capture (weeks 1-2) and the pipeline dashboard (week 3) are complete, and notes, editing and import (week 4) are under way. You can sign up, create your business, invite people to it, set up its
+**Status:** early development; accounts and lead capture (weeks 1-2) and the pipeline dashboard (week 3) are complete, and notes, editing and import (week 4) are under way (the import API is done; its screen is next). You can sign up, create your business, invite people to it, set up its
 capture form, share a hosted or embedded page for it, receive leads, see them in a sortable table or on a board grouped by pipeline stage, and move them between stages. You can open any lead to see its full details and stage history. You can search leads by name, email, company or message, and filter them by stage, source and date received. Team members can add, edit and delete notes on a lead, and see them with its stage moves on one activity timeline.
 
 ## What works
@@ -93,11 +93,21 @@ capture form, share a hosted or embedded page for it, receive leads, see them in
   archived lead's details are read-only until it is restored. API: `PATCH /businesses/{id}/leads/{lead_id}`,
   `POST .../archive`, `POST .../restore`, and `archived=exclude|only|include` on the list. The database
   stamps who archived a lead and when (needs the new migration)
+- CSV import API: `POST /businesses/{id}/leads/import` takes a CSV file as the request body
+  (`Content-Type: text/csv`, UTF-8, up to 1 MiB and 1000 leads; comma, semicolon or tab separated).
+  Columns are found by header name (`name`, `email`, `phone`, `company`, `message` and common
+  spellings such as "Full name" or "E-mail"); others are ignored and listed. Each row is checked
+  with the public form's rules, and the answer lists every bad row by spreadsheet row number and
+  field, without repeating what was in the file. By default nothing is saved if any row is bad
+  (`on_error=skip` saves the good rows); `dry_run=true` only checks. People already in the
+  business (same email or phone) are saved and linked as repeats. Any member can import; the
+  database function that saves the rows checks membership itself (needs the new migration). There is
+  no import screen yet
 - Tests for all of the above; no keys or accounts needed
 
 ## Planned features
 - Member management screens (roles and removal are API only today)
-- CSV import and export; phone-number search; paging through older notes; permanent deletion of a lead
+- CSV import screen with column mapping and preview, and CSV export; phone-number search; paging through older notes; permanent deletion of a lead
 - Faster search for very large businesses (today it scans one business's rows)
 - Dragging cards between columns, and paging through a capped column (today the table shows every lead)
 - AI lead scoring with plain-language reasons
@@ -196,6 +206,23 @@ curl -H "Authorization: Bearer $TOKEN" \
 The first answers with the updated lead; the second with a list such as
 `[{"from_stage": "new", "to_stage": "contacted", "changed_by": "<user id>", ...}]`. An unknown stage
 is a 422, and a lead that is not in that business is a 404. Apply the new migration first.
+
+To check a CSV file without saving it, then import it (`leads.csv` needs a `name` column and an
+`email` or `phone` column):
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: text/csv' \
+  --data-binary @leads.csv \
+  'http://localhost:8000/businesses/<business-id>/leads/import?dry_run=true'
+curl -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: text/csv' \
+  --data-binary @leads.csv 'http://localhost:8000/businesses/<business-id>/leads/import'
+```
+
+The answer is a report such as `{"saved": true, "total_rows": 40, "valid_rows": 40, "imported": 40,
+"duplicates": 2, "errors": [], ...}`. With a bad row it is `"saved": false` and `errors` holds items like
+`{"row": 7, "field": "email", "message": "Not a valid email address."}` (row 1 is the header). Add
+`on_error=skip` to save the good rows anyway. A file that cannot be read at all (not UTF-8, no `name`
+column, unclosed quote, over 1000 rows) is a 422 with a code. Apply the new migration first.
 
 To filter the list (any combination; repeat `stage` or `source` for "either"):
 
