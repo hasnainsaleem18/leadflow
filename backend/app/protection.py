@@ -20,6 +20,7 @@ from app.errors import error_response
 
 _PUBLIC_PREFIX = "/public/"
 _SUBMIT_PATH = re.compile(r"/public/forms/[^/]+/leads/?")
+_IMPORT_PATH = re.compile(r"/businesses/[0-9a-fA-F-]{36}/leads/import/?")
 
 
 @dataclass(frozen=True)
@@ -94,9 +95,12 @@ class ProtectionMiddleware:
         max_body_bytes: int,
         requests: RateLimiter,
         submissions: RateLimiter,
+        max_import_bytes: int | None = None,
     ) -> None:
         self.app = app
         self.max_body_bytes = max_body_bytes
+        # Only the CSV import may be larger; every other route keeps the small cap.
+        self.max_import_bytes = max_import_bytes or max_body_bytes
         self.requests = requests
         self.submissions = submissions
 
@@ -115,7 +119,10 @@ class ProtectionMiddleware:
             await response(scope, receive, send)
             return
 
-        body = await self._read_body(scope, receive)
+        limit = self.max_body_bytes
+        if scope["method"] == "POST" and _IMPORT_PATH.fullmatch(scope["path"]):
+            limit = self.max_import_bytes
+        body = await self._read_body(scope, receive, limit)
         if body is None:
             response = error_response(
                 Request(scope), 413, "payload_too_large", "The request is too large."
@@ -144,10 +151,10 @@ class ProtectionMiddleware:
             wait = self.submissions.hit(key)
         return wait
 
-    async def _read_body(self, scope: Scope, receive: Receive) -> bytes | None:
+    async def _read_body(self, scope: Scope, receive: Receive, limit: int) -> bytes | None:
         """The whole body, or None as soon as it is known to exceed the cap."""
         for name, value in scope["headers"]:
-            if name == b"content-length" and value.isdigit() and int(value) > self.max_body_bytes:
+            if name == b"content-length" and value.isdigit() and int(value) > limit:
                 return None
         # Content-Length can be absent (chunked uploads), so the bytes are counted as well.
         chunks: list[bytes] = []
@@ -158,7 +165,7 @@ class ProtectionMiddleware:
                 break
             chunk: bytes = message.get("body", b"")
             size += len(chunk)
-            if size > self.max_body_bytes:
+            if size > limit:
                 return None
             chunks.append(chunk)
             if not message.get("more_body", False):

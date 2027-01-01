@@ -25,6 +25,7 @@ class Settings(BaseSettings):
 
     # Abuse protection. Limits are per client address and per API process.
     max_body_bytes: PositiveInt = 65_536
+    max_import_bytes: PositiveInt = 1_048_576  # CSV lead import only
     public_requests_per_minute: PositiveInt = 120
     public_submissions_per_10_minutes: PositiveInt = 10
 

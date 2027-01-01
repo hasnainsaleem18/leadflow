@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import errors, sql
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 from app.businesses import (
     INVITE_LIFETIME,
@@ -41,6 +42,7 @@ from app.forms import (
     PublicForm,
     new_form_key,
 )
+from app.imports import ImportOutcome
 from app.leads import (
     MAX_STAGE_HISTORY,
     STAGES,
@@ -410,6 +412,55 @@ class InMemoryBusinessStore:
             raise Forbidden
         self._notes[lead].remove(existing)
 
+    def import_leads(self, user: UUID, business: UUID, leads: list[NewLead]) -> ImportOutcome:
+        self._role(user, business)
+        rows = self.leads.setdefault(business, [])
+        linked = 0
+        for lead in leads:
+            now = datetime.now(UTC)
+            original = self._earlier_lead(rows, lead)
+            linked += original is not None
+            rows.append(self._new_row(lead, "import", None, original, now))
+        return ImportOutcome(imported=len(leads), duplicates=linked)
+
+    @staticmethod
+    def _earlier_lead(rows: list[dict[str, Any]], lead: NewLead) -> UUID | None:
+        """The first lead with the same email or phone digits; repeats point at that one."""
+        digits = _phone_digits(lead.phone)
+        match = next(
+            (
+                seen
+                for seen in rows
+                if (lead.email is not None and seen["email"] == lead.email)
+                or (digits is not None and _phone_digits(seen["phone"]) == digits)
+            ),
+            None,
+        )
+        return (match["duplicate_of"] or match["id"]) if match else None
+
+    @staticmethod
+    def _new_row(
+        lead: NewLead,
+        source: str,
+        consent_text: str | None,
+        original: UUID | None,
+        now: datetime,
+    ) -> dict[str, Any]:
+        return {
+            **lead.model_dump(),
+            "consent_text": consent_text,
+            "consented_at": now if consent_text is not None else None,
+            "id": uuid4(),
+            "duplicate_of": original,
+            "source": source,
+            "stage": "new",
+            "stage_changed_at": now,
+            "created_at": now,
+            "updated_at": now,
+            "archived_at": None,
+            "archived_by": None,
+        }
+
     def _store_lead(self, business: UUID, lead: NewLead, consent_text: str | None) -> None:
         leads = self.leads.setdefault(business, [])
         now = datetime.now(UTC)
@@ -419,32 +470,8 @@ class InMemoryBusinessStore:
                 seen[key] == value for key, value in fields.items()
             ):
                 return
-        digits = _phone_digits(lead.phone)
-        match = next(
-            (
-                seen
-                for seen in leads
-                if (lead.email is not None and seen["email"] == lead.email)
-                or (digits is not None and _phone_digits(seen["phone"]) == digits)
-            ),
-            None,
-        )
-        original = (match["duplicate_of"] or match["id"]) if match else None
-        leads.append(
-            {
-                **fields,
-                "consented_at": now if consent_text is not None else None,
-                "id": uuid4(),
-                "duplicate_of": original,
-                "source": "form",
-                "stage": "new",
-                "stage_changed_at": now,
-                "created_at": now,
-                "updated_at": now,
-                "archived_at": None,
-                "archived_by": None,
-            }
-        )
+        original = self._earlier_lead(leads, lead)
+        leads.append(self._new_row(lead, "form", consent_text, original, now))
 
 
 class PostgresBusinessStore:
@@ -730,6 +757,19 @@ class PostgresBusinessStore:
                 raise ConsentChanged
             if outcome != "stored":
                 raise FormUnavailable
+
+    def import_leads(self, user: UUID, business: UUID, leads: list[NewLead]) -> ImportOutcome:
+        with self._as_user(user) as db:
+            self._role(db, user, business)  # a non-member is a 404, before anything else
+            if not leads:
+                return ImportOutcome(imported=0, duplicates=0)
+            entries = [lead.model_dump() for lead in leads]  # exactly the five contact fields
+            row = db.execute(
+                "select imported_count, duplicate_count from public.import_leads(%s, %s)",
+                [business, Jsonb(entries)],
+            ).fetchone()
+        assert row is not None
+        return ImportOutcome(imported=row["imported_count"], duplicates=row["duplicate_count"])
 
     _LEAD_COLUMNS: LiteralString = (
         "id, name, email, phone, company, message, source, duplicate_of, consented_at, "
